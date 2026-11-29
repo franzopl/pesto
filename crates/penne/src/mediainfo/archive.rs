@@ -348,3 +348,113 @@ pub(super) async fn rar<S: Source>(
     }
     bail!("RAR archive does not contain a supported media file")
 }
+
+/// How the archive password was used while inspecting headers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PasswordUse {
+    NotNeeded,
+    Used,
+    Missing,
+    Rejected,
+}
+
+/// Walk the block headers of one RAR volume and report its packaging
+/// (`penne archive-info`, #230). Encrypted headers are decrypted with
+/// `password`; without one (or with a wrong one) the mode stays unknown.
+pub(super) async fn info<S: Source>(
+    remote: &mut Remote<S>,
+    file: usize,
+    password: Option<&str>,
+) -> Result<(pesto::archive::ArchiveInfo, PasswordUse)> {
+    use pesto::archive::{ArchiveInfo, ArchiveKind};
+    let size = remote.size(file).await?;
+    let signature = remote.read(file, 0, 8.min(size as usize)).await?;
+    let v5 = signature.starts_with(b"Rar!\x1a\x07\x01\x00");
+    ensure!(
+        v5 || signature.starts_with(b"Rar!\x1a\x07\x00"),
+        "invalid RAR volume signature"
+    );
+    let mut info = ArchiveInfo {
+        kind: if v5 {
+            ArchiveKind::Rar5
+        } else {
+            ArchiveKind::Rar4
+        },
+        stored: None,
+        encrypted_headers: false,
+        encrypted_data: None,
+        solid: None,
+    };
+    let mut usage = PasswordUse::NotNeeded;
+    let mut offset = if v5 { 8 } else { 7 };
+    let mut header_crypto = None;
+    let mut encrypted_v4_headers = false;
+    let (mut any_file, mut all_stored, mut any_encrypted) = (false, true, false);
+    for _ in 0..4096 {
+        if offset >= size {
+            break;
+        }
+        let read = read_header(
+            remote,
+            file,
+            offset,
+            v5,
+            header_crypto.as_ref(),
+            encrypted_v4_headers,
+            password,
+        )
+        .await;
+        let (bytes, wire_length) = match read {
+            Ok(read) => read,
+            // Header CRC failed right after switching to encrypted headers.
+            Err(_) if usage == PasswordUse::Used && !any_file => {
+                return Ok((info, PasswordUse::Rejected));
+            }
+            Err(e) => return Err(e),
+        };
+        let h = if v5 { rar5(&bytes)? } else { rar4(&bytes)? };
+        if h.solid {
+            info.solid = Some(true);
+        }
+        if h.encrypted && h.name.is_none() && !any_file && usage == PasswordUse::NotNeeded {
+            info.encrypted_headers = true;
+            info.encrypted_data = Some(true);
+            let Some(value) = password else {
+                return Ok((info, PasswordUse::Missing));
+            };
+            if v5 {
+                let record = h
+                    .encryption_record
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("missing RAR5 encryption parameters"))?;
+                header_crypto = Some(super::crypto::rar5(record, Some(value), false).await?);
+            } else {
+                encrypted_v4_headers = true;
+            }
+            usage = PasswordUse::Used;
+            offset += wire_length as u64;
+            continue;
+        }
+        if h.end {
+            break;
+        }
+        if h.name.is_some() {
+            any_file = true;
+            all_stored &= h.stored;
+            any_encrypted |= h.encrypted;
+        }
+        let next = offset
+            .checked_add(wire_length as u64)
+            .and_then(|o| o.checked_add(h.packed))
+            .ok_or_else(|| anyhow::anyhow!("RAR offset overflow"))?;
+        if next > size {
+            break; // member continues in the next volume
+        }
+        offset = next;
+    }
+    ensure!(any_file, "RAR volume has no file header");
+    info.stored = Some(all_stored);
+    info.encrypted_data = Some(info.encrypted_headers || any_encrypted);
+    info.solid.get_or_insert(false);
+    Ok((info, usage))
+}

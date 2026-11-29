@@ -9,6 +9,9 @@ mod probe;
 mod rar;
 mod sevenz;
 
-pub use probe::{archive_sets, probe_volumes, ArchiveInfo, ArchiveKind};
+pub use probe::{
+    archive_sets, probe_volumes, sevenz_header_is_encrypted, volume_key, ArchiveInfo, ArchiveKind,
+    SEVENZ_AES, SEVENZ_COPY,
+};
 pub use rar::{rar4, rar5, RarHeader, Reader};
 pub use sevenz::validate_encoded_header;

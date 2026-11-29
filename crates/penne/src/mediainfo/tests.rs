@@ -495,3 +495,182 @@ async fn rar4_long_password_preserves_legacy_sha1_schedule() {
     assert_eq!(media.read(&mut r, 0, 4).await.unwrap(), b"TEST");
     assert_eq!(media.read(&mut r, 16388, 3).await.unwrap(), b"END");
 }
+
+// ── penne archive-info (#230) ────────────────────────────────────────────────
+
+fn info_options(password: Option<&str>) -> info::InfoOptions {
+    info::InfoOptions {
+        password: password.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn archive_info_rar_store_and_compressed_from_first_volume() {
+    let mut first = rar4_member(b"first", false, true, false);
+    first[18..22].copy_from_slice(&9u32.to_le_bytes());
+    let mut r = remote(
+        vec![first, rar4_member(b"last", true, false, false)],
+        &["movie.part01.rar", "movie.part02.rar", "movie.par2"][..2],
+        16,
+    );
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!(report.format, "rar4");
+    assert_eq!(report.stored, Some(true));
+    assert_eq!(report.file.as_deref(), Some("movie.part01.rar"));
+    assert!(report.multi_volume);
+    assert!(
+        r.source
+            .requests
+            .iter()
+            .all(|(name, _)| name == "movie.part01.rar"),
+        "only the first volume is read: {:?}",
+        r.source.requests
+    );
+
+    let mut r = remote(
+        vec![rar4_member(b"data", false, false, true)],
+        &["movie.rar"],
+        16,
+    );
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!(report.stored, Some(false));
+}
+
+#[tokio::test]
+async fn archive_info_loose_names_need_no_network() {
+    let mut r = remote(
+        vec![vec![0; 64], vec![0; 8]],
+        &["movie.mkv", "movie.mkv.par2"],
+        16,
+    );
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!(report.format, "none");
+    assert_eq!(report.confidence, "filename");
+    assert_eq!(report.fetched_articles, 0);
+    assert!(r.source.requests.is_empty());
+}
+
+#[tokio::test]
+async fn archive_info_sniffs_obfuscated_names() {
+    let mut r = remote(
+        vec![rar4_member(b"payload", false, false, false)],
+        &["a8f3c1d9e2b74f60"],
+        16,
+    );
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!(report.format, "rar4");
+    assert_eq!(report.stored, Some(true));
+    assert!(!report.notes.is_empty());
+
+    // No archive signature: could be loose media or a middle volume.
+    let mut r = remote(vec![vec![0x1a; 64]], &["b19c4e7a2d5f8031"], 16);
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!(report.format, "unknown");
+}
+
+#[tokio::test]
+async fn archive_info_zip_and_encrypted_rar5_headers() {
+    let mut zip = b"PK\x03\x04".to_vec();
+    zip.extend(20u16.to_le_bytes());
+    zip.extend(0u16.to_le_bytes());
+    zip.extend(8u16.to_le_bytes()); // deflate
+    zip.extend([0; 18]);
+    zip.extend([1, 0, 0, 0, b'a']);
+    let mut r = remote(vec![zip], &["movie.zip"], 16);
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!((report.format, report.stored), ("zip", Some(false)));
+
+    // RAR5 archive encryption header: mode hidden without a password.
+    let mut rar5 = b"Rar!\x1a\x07\x01\x00".to_vec();
+    rar5.extend([0, 0, 0, 0, 2, 4, 0]);
+    rar5.extend([0; 16]);
+    let mut r = remote(vec![rar5], &["movie.rar"], 16);
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!(report.format, "rar5");
+    assert!(report.encrypted_headers);
+    assert_eq!(report.stored, None);
+    assert_eq!(report.password_used, "none");
+}
+
+/// Real 7z archives from the `7z` CLI; skipped when it is not installed.
+#[tokio::test]
+async fn archive_info_sevenzip_store_compressed_split_and_locked() {
+    let Some(bin) = pesto::compress::find_binary("7z") else {
+        eprintln!("skipping: 7z not found in PATH");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("movie.mkv");
+    std::fs::write(&input, vec![0x41u8; 96 * 1024]).unwrap();
+    let make = |name: &str, extra: &[&str]| {
+        let status = std::process::Command::new(&bin)
+            .arg("a")
+            .args(extra)
+            .args(["-bd", "-y"])
+            .arg(dir.path().join(name))
+            .arg(&input)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    let read = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+
+    make("store.7z", &["-mx=0"]);
+    let mut r = remote(vec![read("store.7z")], &["movie.7z"], 4096);
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!((report.format, report.stored), ("7z", Some(true)));
+    assert!(
+        report.fetched_articles <= 2,
+        "start header + tail only, got {}",
+        report.fetched_articles
+    );
+
+    make("lzma.7z", &["-mx=5"]);
+    let mut r = remote(vec![read("lzma.7z")], &["movie.7z"], 4096);
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!(report.stored, Some(false));
+
+    make("split.7z", &["-mx=0", "-v32k"]);
+    let mut parts: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("split.7z."))
+        .collect();
+    parts.sort();
+    assert!(parts.len() > 2, "expected several volumes");
+    let names: Vec<String> = parts.iter().map(|p| p.replace("split", "movie")).collect();
+    let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut r = remote(parts.iter().map(|p| read(p)).collect(), &name_refs, 4096);
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert_eq!((report.format, report.stored), ("7z", Some(true)));
+    assert_eq!(report.volumes, parts.len());
+    // First volume (start header) and the tail; never the middle volumes.
+    let touched: std::collections::BTreeSet<&str> =
+        r.source.requests.iter().map(|(n, _)| n.as_str()).collect();
+    assert!(touched.len() <= 3, "touched {touched:?}");
+
+    make("locked.7z", &["-mx=0", "-psecret", "-mhe=on"]);
+    let mut r = remote(vec![read("locked.7z")], &["movie.7z"], 4096);
+    let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+    assert!(report.encrypted_headers);
+    assert_eq!((report.stored, report.password_used), (None, "none"));
+    let mut r = remote(vec![read("locked.7z")], &["movie.7z"], 4096);
+    let report = info::inspect(&mut r, &info_options(Some("wrong")))
+        .await
+        .unwrap();
+    assert_eq!(report.password_used, "wrong");
+    let mut r = remote(vec![read("locked.7z")], &["movie.7z"], 4096);
+    let report = info::inspect(&mut r, &info_options(Some("secret")))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            report.stored,
+            report.encrypted_headers,
+            report.password_used
+        ),
+        (Some(true), true, "flag")
+    );
+}

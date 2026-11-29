@@ -4,7 +4,10 @@
 //! only container metadata visible in the sampled ranges can be returned.
 mod archive;
 mod crypto;
+mod info;
 mod sevenz;
+
+pub use info::{archive_info, ArchiveReport, InfoOptions};
 
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;

@@ -25,8 +25,8 @@ const MAX_HEADER: usize = 2 * 1024 * 1024;
 const MAX_RAR_BLOCKS: usize = 4096;
 /// 7z coder ids: Copy and AES-256 are byte-for-byte seekable; anything else
 /// (LZMA, LZMA2, BCJ, Delta, PPMd…) means the payload must be decoded.
-const SEVENZ_COPY: &[u8] = &[0];
-const SEVENZ_AES: &[u8] = &[6, 0xf1, 7, 1];
+pub const SEVENZ_COPY: &[u8] = &[0];
+pub const SEVENZ_AES: &[u8] = &[6, 0xf1, 7, 1];
 
 /// Container family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,7 +229,7 @@ fn probe_7z<R: Read + Seek>(stream: &mut R, password: Option<&str>) -> Result<Ar
     stream.seek(SeekFrom::Start(header_offset))?;
     stream.read_exact(&mut header)?;
     validate_encoded_header(&header)?;
-    let encrypted_headers = header_is_encrypted(&header);
+    let encrypted_headers = sevenz_header_is_encrypted(&header);
 
     stream.seek(SeekFrom::Start(0))?;
     let archive = match Archive::read(stream, &Password::from(password.unwrap_or(""))) {
@@ -266,7 +266,7 @@ fn probe_7z<R: Read + Seek>(stream: &mut R, password: Option<&str>) -> Result<Ar
 }
 
 /// Encoded 7z header whose coders include AES (`-mhe=on`).
-fn header_is_encrypted(header: &[u8]) -> bool {
+pub fn sevenz_header_is_encrypted(header: &[u8]) -> bool {
     header.first() == Some(&0x17) && header.windows(SEVENZ_AES.len()).any(|w| w == SEVENZ_AES)
 }
 
@@ -356,8 +356,9 @@ pub fn archive_sets<'a>(files: impl IntoIterator<Item = (&'a str, &'a Path)>) ->
         .collect()
 }
 
-/// `(set key, order within the set)` for an archive volume name.
-fn volume_key(name: &str) -> Option<(String, u64)> {
+/// `(set key, order within the set)` for an archive volume name, or `None`
+/// when the name is not an archive volume. Volumes of one set share the key.
+pub fn volume_key(name: &str) -> Option<(String, u64)> {
     let lower = name.to_ascii_lowercase();
     let (stem, ext) = lower.rsplit_once('.')?;
     if ext == "rar" {
