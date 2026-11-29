@@ -33,6 +33,7 @@
 /// Shown by `--version` and the startup banner.
 pub const DISPLAY_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub mod archive;
 pub mod article;
 pub mod cancel;
 pub mod compress;

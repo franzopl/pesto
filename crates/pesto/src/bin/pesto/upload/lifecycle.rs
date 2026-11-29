@@ -189,7 +189,11 @@ pub(crate) async fn run_single_upload(
     let light_compressed_prefix = compression.light_prefix;
     let archive_tag = pesto::compress::archive_tag(
         compression.format,
-        compression.inputs.iter().map(|f| f.name.as_str()),
+        compression
+            .inputs
+            .iter()
+            .map(|f| (f.name.as_str(), f.path.as_path())),
+        effective_password.as_deref(),
     );
     let inputs = compression.inputs;
 

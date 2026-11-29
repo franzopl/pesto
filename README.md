@@ -1063,11 +1063,16 @@ from one that has to be downloaded and extracted first:
 | `archive:7z-store` / `archive:zip-store` / `archive:rar-store` | pesto created the archive (`--compress`, or the implicit 7z when a password is set). Every pesto archive is store mode (`-mx=0` / `-m0`). |
 | `archive:none` | Nothing was archived and no input looks like an archive. |
 | `archive:mixed` | A `--season` pack whose episodes were packaged differently. |
-| *(no tag)* | An input is an archive pesto did not create (`.rar`, `.rNN`, `.7z`, `.7z.NNN`, `.zip`, `.zNN`): how it was made is unknown, and the tag never guesses. |
+| `archive:<rar\|7z\|zip>-store` / `-compressed` | An input is an archive pesto did not create (`.rar`, `.partNN.rar`, `.rNN`, `.7z`, `.7z.NNN`, `.zip`, `.zNN`): pesto reads its headers from disk before posting (headers only, never the payload). |
+| `archive:<rar\|7z\|zip>` | Same, but encrypted headers hide the mode (RAR `-hp`; 7z `-mhe` without the right `--password`). |
+| *(no tag)* | Such an archive cannot be read (damaged, or not really an archive). The tag never guesses. |
 
 "pesto always uses store mode" is not enough for an indexer on its own: the
 `.nzb` does not name its generator, and pesto also posts archives it did not
 create.
+
+The header parsers live in `pesto::archive` and are shared with
+`penne` (MediaInfo and archive inspection over NNTP).
 
 ### NZB output path
 
