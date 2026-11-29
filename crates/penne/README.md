@@ -165,6 +165,52 @@ bitrate, and other fields may be incomplete, and the report does not verify
 that the rest of the media is intact. Exit status is 0 on success and nonzero
 for input, network, budget, format, or MediaInfo errors.
 
+## Archive info from an NZB
+
+```bash
+penne archive-info RELEASE.nzb --config penne.toml
+penne archive-info RELEASE.nzb --password "$ARCHIVE_PASSWORD" -o archive.json
+```
+
+Reports how the payload is packaged by reading only the articles that hold
+headers: the first article for RAR and ZIP, and the start header plus the
+metadata near the end for 7z (split `.7z.NNN` volumes too, without touching
+the middle volumes). Loose files are recognised from the NZB names alone,
+with no network. Obfuscated names are sniffed by signature on the largest
+file. No `mediainfo` binary is needed, and a compressed archive is a result,
+not an error.
+
+```json
+{
+  "format": "7z",
+  "stored": true,
+  "solid": false,
+  "encrypted_headers": true,
+  "encrypted_data": true,
+  "password_used": "nzb",
+  "file": "Release.7z.001",
+  "volumes": 12,
+  "multi_volume": true,
+  "fetched_articles": 2,
+  "downloaded_bytes": 1536000,
+  "confidence": "header",
+  "notes": []
+}
+```
+
+- `format`: `none`, `rar4`, `rar5`, `7z`, `zip` or `unknown`. It is
+  `unknown` when names are obfuscated and the largest file has no archive
+  signature: that could be loose media or a middle volume, so `none` is
+  never claimed.
+- `stored`: `true` for store mode, `false` for compressed, `null` when
+  encrypted headers hide it (no password, or a wrong one).
+- `password_used`: `none`, `flag`, `nzb` or `wrong`. The password comes from
+  `--password` first, then the NZB metadata.
+- `confidence`: `filename` (decided from names, nothing fetched) or `header`.
+
+`--max-bytes` (default 4 MiB) caps the transfer. The header parsers are the
+ones pesto uses to tag archives before posting (`pesto::archive`).
+
 ## Configuration
 
 Server credentials live in a TOML file. `penne --config` (no value) launches

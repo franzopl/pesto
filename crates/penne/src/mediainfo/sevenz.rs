@@ -58,13 +58,86 @@ impl Seek for HeaderReader {
     }
 }
 
-pub(super) async fn media<S: Source>(
+/// Logical byte space of one 7z archive, possibly split into `.7z.NNN`
+/// volumes. 7-Zip cuts volumes at a fixed size, so the first and last
+/// volume sizes are enough to map every offset (two size probes, not one
+/// per volume).
+pub(super) struct Logical {
+    files: Vec<usize>,
+    first: u64,
+    size: u64,
+}
+
+impl Logical {
+    pub(super) async fn new<S: Source>(remote: &mut Remote<S>, files: &[usize]) -> Result<Self> {
+        let first_file = *files.first().context("no 7z volume")?;
+        let first = remote.size(first_file).await?;
+        let size = if files.len() == 1 {
+            first
+        } else {
+            let last = remote.size(*files.last().expect("non-empty")).await?;
+            ensure!(last <= first, "7z volume sizes are not a fixed split");
+            first
+                .checked_mul(files.len() as u64 - 1)
+                .and_then(|n| n.checked_add(last))
+                .context("7z volume size overflow")?
+        };
+        Ok(Self {
+            files: files.to_vec(),
+            first,
+            size,
+        })
+    }
+
+    pub(super) fn size(&self) -> u64 {
+        self.size
+    }
+
+    pub(super) async fn read<S: Source>(
+        &self,
+        remote: &mut Remote<S>,
+        offset: u64,
+        length: usize,
+    ) -> Result<Vec<u8>> {
+        ensure!(
+            offset <= self.size && length as u64 <= self.size - offset,
+            "range outside 7z archive"
+        );
+        let mut output = Vec::with_capacity(length);
+        let mut position = offset;
+        while output.len() < length {
+            let index = (position / self.first) as usize;
+            let file = *self.files.get(index).context("7z volume missing")?;
+            let inner = position - index as u64 * self.first;
+            let count = (length - output.len()).min((self.first - inner) as usize);
+            output.extend(remote.read(file, inner, count).await?);
+            position += count as u64;
+        }
+        Ok(output)
+    }
+}
+
+/// Why 7z metadata could not be opened, when that is a result rather than a
+/// failure: encrypted headers without a usable password.
+pub(super) enum Opened {
+    Archive {
+        archive: Box<Archive>,
+        /// Metadata was AES-encrypted (`-mhe`) and `password` opened it.
+        encrypted_headers: bool,
+    },
+    /// `-mhe` headers and no password, or the given one is wrong.
+    Locked { password_rejected: bool },
+}
+
+/// Read 7z metadata (start header, then the header it points to) with
+/// bounded remote reads, decrypting it with `password` when needed.
+pub(super) async fn open<S: Source>(
     remote: &mut Remote<S>,
-    file: usize,
+    archive: &Logical,
     password: Option<&str>,
-) -> Result<Media> {
-    let size = remote.size(file).await?;
-    let start = remote.read(file, 0, 32).await?;
+) -> Result<Opened> {
+    let size = archive.size();
+    let start = archive.read(remote, 0, 32).await?;
     ensure!(
         start.starts_with(b"7z\xbc\xaf\x27\x1c"),
         "invalid 7z signature"
@@ -85,21 +158,22 @@ pub(super) async fn media<S: Source>(
         header_offset <= size && header_size <= size - header_offset,
         "7z header exceeds archive size"
     );
-    let header = remote
-        .read(file, header_offset, header_size as usize)
+    let header = archive
+        .read(remote, header_offset, header_size as usize)
         .await?;
     ensure!(
         pesto::yenc::crc32(&header) == u32::from_le_bytes(start[28..32].try_into()?),
         "7z next header CRC mismatch"
     );
     validate_encoded_header(&header)?;
+    let encrypted_headers = pesto::archive::sevenz_header_is_encrypted(&header);
     let mut reader = HeaderReader {
         size,
         position: 0,
         chunks: BTreeMap::from([(0, start), (header_offset, header)]),
         missing: None,
     };
-    let archive = loop {
+    loop {
         let key = Password::from(password.unwrap_or(""));
         let (result, mut returned) = tokio::task::spawn_blocking(move || {
             reader.position = 0;
@@ -117,18 +191,43 @@ pub(super) async fn media<S: Source>(
             );
             returned
                 .chunks
-                .insert(offset, remote.read(file, offset, length).await?);
+                .insert(offset, archive.read(remote, offset, length).await?);
             reader = returned;
-        } else {
-            break match result {
-                Err(sevenz_rust2::Error::PasswordRequired) => anyhow::bail!(
-                    "archive requires a password; use --password or the NZB password metadata"
-                ),
-                other => {
-                    other.context("opening 7z metadata (incorrect password or damaged archive)")?
-                }
-            };
+            continue;
         }
+        return match result {
+            Ok(opened) => Ok(Opened::Archive {
+                archive: Box::new(opened),
+                encrypted_headers,
+            }),
+            Err(sevenz_rust2::Error::PasswordRequired) => Ok(Opened::Locked {
+                password_rejected: false,
+            }),
+            Err(_) if encrypted_headers && password.is_some() => Ok(Opened::Locked {
+                password_rejected: true,
+            }),
+            Err(e) => Err(e).context("opening 7z metadata (incorrect password or damaged archive)"),
+        };
+    }
+}
+
+pub(super) async fn media<S: Source>(
+    remote: &mut Remote<S>,
+    file: usize,
+    password: Option<&str>,
+) -> Result<Media> {
+    let size = remote.size(file).await?;
+    let logical = Logical::new(remote, &[file]).await?;
+    let archive = match open(remote, &logical, password).await? {
+        Opened::Archive { archive, .. } => *archive,
+        Opened::Locked {
+            password_rejected: false,
+        } => anyhow::bail!(
+            "archive requires a password; use --password or the NZB password metadata"
+        ),
+        Opened::Locked {
+            password_rejected: true,
+        } => anyhow::bail!("opening 7z metadata (incorrect password or damaged archive)"),
     };
     let (entry_index, entry) = archive
         .files

@@ -128,6 +128,53 @@ pub(super) async fn run(cli: Cli) -> Result<()> {
             print!("{rendered}");
             Ok(())
         }
+        Some(Command::ArchiveInfo {
+            nzb,
+            max_bytes,
+            password,
+            output,
+            server,
+        }) => {
+            let config_path = cli
+                .config
+                .flatten()
+                .or_else(penne::config::default_config_path)
+                .ok_or_else(|| anyhow::anyhow!("cannot locate config; use --config <FILE>"))?;
+            let config_toml = std::fs::read_to_string(&config_path).map_err(|e| {
+                anyhow::anyhow!(
+                    "reading {}: {e}; run `penne --config` to configure servers",
+                    config_path.display()
+                )
+            })?;
+            let config = penne::config::RawConfig::parse(&config_toml)?
+                .select(&server)?
+                .resolve()?;
+            let parsed = penne::nzb::load(&nzb)?;
+            let password_source = if password.is_some() { "flag" } else { "nzb" };
+            let password = password.or(parsed.meta.password.clone());
+            let queue = penne::queue::build(&parsed);
+            let report = penne::mediainfo::archive_info(
+                &queue,
+                &config,
+                &penne::mediainfo::InfoOptions {
+                    max_bytes,
+                    password,
+                    password_source,
+                },
+            )
+            .await?;
+            eprintln!(
+                "archive-info: {} bytes in {} article(s)",
+                report.downloaded_bytes, report.fetched_articles
+            );
+            let rendered = format!("{}\n", serde_json::to_string_pretty(&report)?);
+            if let Some(path) = output {
+                std::fs::write(&path, &rendered)
+                    .with_context(|| format!("saving archive report to {}", path.display()))?;
+            }
+            print!("{rendered}");
+            Ok(())
+        }
         Some(Command::Download {
             nzb,
             out_dir,
