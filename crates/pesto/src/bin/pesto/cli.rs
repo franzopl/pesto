@@ -294,6 +294,15 @@ pub(super) struct Cli {
     #[arg(long, value_name = "SIZE")]
     compress_volume_size: Option<String>,
 
+    /// Compression level for the archive built by --compress: 0 = store
+    /// (default, no compression) to 9 = maximum. Video and audio barely
+    /// shrink, and any level above 0 stops streaming tools (nzbdav,
+    /// Stremio-style addons) from reading the archive without extracting
+    /// it. Useful for text-heavy payloads: e-books, software, games
+    /// [config: compression.level].
+    #[arg(long, value_name = "0-9", value_parser = clap::value_parser!(u8).range(0..=9))]
+    compress_level: Option<u8>,
+
     /// Bundle files into a password-protected archive before posting. Optional
     /// PASSWORD: bare `--password` generates a random 24-character password
     /// and prints it; `--password=mypass` uses an explicit one. Implies

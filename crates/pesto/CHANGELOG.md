@@ -13,6 +13,7 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 ## [Unreleased]
 
 ### Added
+- `--compress-level <0-9>` / `compression.level`: opt-in real compression for archives pesto builds (default 0 = store). 7z/zip use `-mx=<level>`, RAR `-m0`…`-m5`; the `.nzb` tag becomes `archive:<fmt>-compressed`, a warning is printed for video/audio inputs, and `--resume` never reuses an archive built at another level (#229, part B).
 - `.nzb` output declares the payload packaging as `<meta type="tag">archive:…</meta>`: `archive:<7z|zip|rar>-store` when pesto created the archive, `archive:none` for loose files, `archive:mixed` for season packs packaged differently, and no tag for archives pesto did not create (#229). Covers the CLI, `--season` packs and the library `run_upload` path.
 - Archives pesto did not create are inspected from local disk before posting (headers only): `archive:<fmt>-store`, `archive:<fmt>-compressed`, or `archive:<fmt>` when encrypted headers hide the mode; unreadable archives get no tag (#229, part A).
 - `pesto::archive`: RAR4/RAR5 header parsers, 7z metadata limits and `probe_volumes`, shared with penne. New dependency: `sevenz-rust2` (already used by penne).

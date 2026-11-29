@@ -12,10 +12,26 @@ fn fp(article_size: u64) -> RunFingerprint {
         par2_recovery_count: None,
         par2_effort: 1.0,
         compress_volume_size: None,
+        compress_level: 0,
         compress_password: None,
         line_length: 128,
         par2_layout: 0,
     }
+}
+
+#[test]
+fn compress_level_is_part_of_the_fingerprint() {
+    let store = fp(768_000);
+    let compressed = RunFingerprint {
+        compress_level: 5,
+        ..fp(768_000)
+    };
+    assert_ne!(store, compressed);
+    // States written before the field existed load as store (0).
+    let mut json = serde_json::to_value(&store).unwrap();
+    json.as_object_mut().unwrap().remove("compress_level");
+    let old: RunFingerprint = serde_json::from_value(json).unwrap();
+    assert_eq!(old, store);
 }
 
 #[test]

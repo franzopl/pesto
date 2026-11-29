@@ -188,6 +188,27 @@ fn pre_existing_archive_is_inspected_from_disk() {
     );
 }
 
+#[test]
+fn compress_level_tags_the_archive_as_compressed() {
+    if which_7z_missing() {
+        eprintln!("skipping: 7z not found in PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("book.txt");
+    std::fs::write(&input, "lorem ipsum ".repeat(4_000)).unwrap();
+
+    let nzb = post_and_read_nzb(
+        dir.path(),
+        &["--compress", "--compress-level", "5"],
+        &[input],
+    );
+    assert!(
+        nzb.contains(r#"<meta type="tag">archive:7z-compressed</meta>"#),
+        "missing archive tag: {nzb}"
+    );
+}
+
 fn which_7z_missing() -> bool {
     pesto::compress::find_binary("7z").is_none()
 }

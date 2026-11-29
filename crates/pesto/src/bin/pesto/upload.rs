@@ -301,6 +301,9 @@ pub(super) fn resume_flags_string(config: &Config) -> String {
     if let Some(v) = &config.compress_volume_size {
         flags.push_str(&format!(" --compress-volume-size {v}"));
     }
+    if config.compress_level > 0 {
+        flags.push_str(&format!(" --compress-level {}", config.compress_level));
+    }
     if config.line_length != pesto::yenc::DEFAULT_LINE_LENGTH {
         flags.push_str(&format!(" --line-length {}", config.line_length));
     }

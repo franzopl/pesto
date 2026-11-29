@@ -193,6 +193,7 @@ async fn check_stats_the_server_the_article_was_actually_posted_to() {
         compress_format: None,
         compress_password: None,
         compress_volume_size: None,
+        compress_level: 0,
         nzb_title: None,
         nzb_password: None,
         nzb_category: None,

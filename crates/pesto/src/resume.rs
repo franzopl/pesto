@@ -53,6 +53,9 @@ pub struct RunFingerprint {
     pub par2_recovery_count: Option<usize>,
     #[serde(default)]
     pub compress_volume_size: Option<String>,
+    /// `--compress-level`; states written before it existed were store (0).
+    #[serde(default)]
+    pub compress_level: u8,
     /// SHA-256 hex of the compression password. The state file is plaintext;
     /// never store the password itself.
     #[serde(default)]
@@ -94,6 +97,7 @@ impl RunFingerprint {
             par2_slice_count: config.par2_slice_count,
             par2_recovery_count: config.par2_recovery_count,
             compress_volume_size: config.compress_volume_size.clone(),
+            compress_level: config.compress_level,
             compress_password: config.compress_password.as_deref().map(hash_secret),
             line_length: config.line_length,
             par2_effort: config.par2_effort,

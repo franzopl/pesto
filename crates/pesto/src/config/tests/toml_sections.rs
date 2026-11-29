@@ -315,6 +315,35 @@ fn toml_compression_section_sets_format() {
 }
 
 #[test]
+fn compression_level_defaults_to_store_and_is_bounded() {
+    let parse = |section: &str| {
+        let file: FileConfig = toml::from_str(&format!(
+            "[server]\nhost = \"h\"\n[posting]\ngroups = [\"a\"]\n[compression]\n{section}"
+        ))
+        .unwrap();
+        Config::resolve(file, Overrides::default())
+    };
+    assert_eq!(parse("format = \"7z\"\n").unwrap().compress_level, 0);
+    assert_eq!(parse("level = 7\n").unwrap().compress_level, 7);
+    let err = parse("level = 12\n").unwrap_err();
+    assert!(err.to_string().contains("0-9"), "{err}");
+    // The CLI flag wins over the file.
+    let file: FileConfig = toml::from_str(
+        "[server]\nhost = \"h\"\n[posting]\ngroups = [\"a\"]\n[compression]\nlevel = 7\n",
+    )
+    .unwrap();
+    let cfg = Config::resolve(
+        file,
+        Overrides {
+            compress_level: Some(3),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(cfg.compress_level, 3);
+}
+
+#[test]
 fn toml_notify_section_sets_webhook_and_ntfy() {
     let file: FileConfig = toml::from_str(
         r#"

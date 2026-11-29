@@ -14,6 +14,7 @@ pub(super) fn compress_with_7z(
     format: ArchiveFormat,
     password: Option<&str>,
     volume_size: Option<&str>,
+    level: u8,
 ) -> Result<()> {
     let bin = find_binary("7z").context(
         "7z not found in PATH; install p7zip (e.g. `apt install p7zip-full` or `brew install p7zip`)",
@@ -28,7 +29,7 @@ pub(super) fn compress_with_7z(
     let mut cmd = Command::new(&bin);
     cmd.arg("a")
         .arg(type_flag)
-        .arg("-mx=0") // store mode: no compression
+        .arg(format!("-mx={level}")) // 0 = store mode (default): no compression
         .arg("-bd") // no progress bar
         .arg("-y"); // assume yes
 
@@ -70,6 +71,7 @@ pub(super) fn compress_with_rar(
     inputs: &[PathBuf],
     password: Option<&str>,
     volume_size: Option<&str>,
+    level: u8,
 ) -> Result<()> {
     let bin = find_binary("rar").context(
         "rar not found in PATH; install the RAR CLI (not distributed with pesto due to licensing)",
@@ -77,7 +79,7 @@ pub(super) fn compress_with_rar(
 
     let mut cmd = Command::new(&bin);
     cmd.arg("a")
-        .arg("-m0") // store mode: no compression
+        .arg(format!("-m{}", rar_method(level))) // -m0 = store mode (default)
         .arg("-ep1") // strip paths up to the first component
         .arg("-inul"); // suppress output
 
@@ -165,4 +167,10 @@ pub(super) fn run_command(mut cmd: Command, tool: &str) -> Result<()> {
 
     debug!(tool, status = %output.status, "compressor ok");
     Ok(())
+}
+
+/// RAR has methods 0 (store) to 5 (best); spread the shared 0-9 scale onto
+/// them: 0 → 0, 1-2 → 1, 3-4 → 2, 5-6 → 3, 7-8 → 4, 9 → 5.
+pub fn rar_method(level: u8) -> u8 {
+    level.div_ceil(2).min(5)
 }

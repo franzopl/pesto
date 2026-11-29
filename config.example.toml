@@ -283,6 +283,14 @@ groups = ["alt.binaries.test"]
 # stricter disk quota — than the destination disk.
 # temp_dir = "/path/on/destination/disk/tmp"
 
+# level — 0 (store, the default) to 9. Video and audio are already
+# compressed: a level above 0 barely shrinks them and stops streaming tools
+# (nzbdav, Stremio-style addons) from reading the archive without extracting
+# it. Worth it for text-heavy payloads: e-books, software, games. RAR maps
+# the scale onto -m0…-m5. The .nzb tag becomes archive:<fmt>-compressed.
+# CLI: --compress-level N.
+# level = 0
+
 [output]
 # nzb_dir — directory where .nzb hardlinks/copies are placed after each upload.
 # Every upload is also archived to ~/.config/pesto/nzb/TIMESTAMP_stem.nzb so

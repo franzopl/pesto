@@ -435,6 +435,13 @@ impl Config {
                 }),
             compress_password: cli.compress_password,
             compress_volume_size: cli.compress_volume_size.or(file.compression.volume_size),
+            compress_level: {
+                let level = cli.compress_level.or(file.compression.level).unwrap_or(0);
+                if level > 9 {
+                    anyhow::bail!("compression level must be 0-9, got {level}");
+                }
+                level
+            },
             nzb_title: cli.nzb_title.or_else(|| {
                 file.output.nzb_title.or_else(|| {
                     file.output.nzb_name.inspect(|_| {

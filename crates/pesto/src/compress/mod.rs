@@ -23,8 +23,8 @@ mod backend;
 mod nzb_tag;
 mod volumes;
 
-pub use backend::find_binary;
 use backend::*;
+pub use backend::{find_binary, rar_method};
 pub use nzb_tag::{archive_tag, combine_archive_tags, ARCHIVE_TAG_PREFIX};
 use volumes::*;
 pub use volumes::{client_archive_name, volume_suffix};
@@ -99,6 +99,34 @@ pub fn compress(
     password: Option<&str>,
     volume_size: Option<&str>,
 ) -> Result<CompressResult> {
+    compress_at_level(
+        inputs,
+        archive_stem,
+        dest_dir,
+        format,
+        password,
+        volume_size,
+        0,
+    )
+}
+
+/// [`compress`] at an explicit level: `0` is store mode (the default and
+/// what every other entry point uses), `1`–`9` real compression (7z/zip
+/// `-mx=<level>`, RAR `-m1`…`-m5`, see [`rar_method`]). Compression barely
+/// helps video/audio and prevents streaming the archive without
+/// extracting it, so it is opt-in (`--compress-level`).
+pub fn compress_at_level(
+    inputs: &[PathBuf],
+    archive_stem: &str,
+    dest_dir: &Path,
+    format: ArchiveFormat,
+    password: Option<&str>,
+    volume_size: Option<&str>,
+    level: u8,
+) -> Result<CompressResult> {
+    if level > 9 {
+        bail!("compression level must be 0-9, got {level}");
+    }
     std::fs::create_dir_all(dest_dir)
         .with_context(|| format!("creating temp dir `{}`", dest_dir.display()))?;
 
@@ -117,7 +145,7 @@ pub fn compress(
 
     match format {
         ArchiveFormat::SevenZip | ArchiveFormat::Zip => {
-            compress_with_7z(&archive_path, inputs, format, password, volume_size)?;
+            compress_with_7z(&archive_path, inputs, format, password, volume_size, level)?;
             let mut paths = match volume_size {
                 Some(_) => collect_7z_volumes(dest_dir, &archive_name)?,
                 None => vec![archive_path],
@@ -130,7 +158,7 @@ pub fn compress(
             })
         }
         ArchiveFormat::Rar => {
-            compress_with_rar(&archive_path, inputs, password, volume_size)?;
+            compress_with_rar(&archive_path, inputs, password, volume_size, level)?;
             let mut paths = match volume_size {
                 Some(_) => collect_rar_volumes(dest_dir, archive_stem)?,
                 None => vec![archive_path],
