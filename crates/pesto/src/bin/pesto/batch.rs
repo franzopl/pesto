@@ -220,6 +220,7 @@ pub(super) async fn run_batch(
     let mut any_cancelled = false;
     let mut any_failures = false;
     let mut posted_episode_paths: Vec<PathBuf> = Vec::new();
+    let mut episode_archive_tags: Vec<Option<String>> = Vec::new();
     let mut compress_temp_cleanup = CompressTempCleanup(Vec::new());
 
     let total_entries = entries.len();
@@ -287,6 +288,7 @@ pub(super) async fn run_batch(
                     any_failures = true;
                 }
                 posted_episode_paths.extend(result.posted_paths);
+                episode_archive_tags.push(result.archive_tag);
                 if let Some(dir) = result.compress_temp_dir {
                     compress_temp_cleanup.0.push(dir);
                 }
@@ -397,6 +399,9 @@ pub(super) async fn run_batch(
 
             let mut nzb_tags = config.nzb_tags.clone();
             add_obfuscation_tag(&mut nzb_tags, &config.obfuscate);
+            nzb_tags.extend(pesto::compress::combine_archive_tags(
+                episode_archive_tags.iter().map(Option::as_deref),
+            ));
             let nzb_meta = NzbMeta {
                 name: season_name,
                 password: config

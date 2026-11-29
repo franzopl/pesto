@@ -48,6 +48,8 @@ pub(super) struct UploadResult {
     pub(super) posted_paths: Vec<PathBuf>,
     /// Deferred compression directory retained for season-wide PAR2.
     pub(super) compress_temp_dir: Option<PathBuf>,
+    /// `archive:` NZB tag for this entry (issue #229); `None` when unknown.
+    pub(super) archive_tag: Option<String>,
 }
 
 /// Per-phase wall-clock timing accumulated during one upload.
