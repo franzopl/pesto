@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `penne archive-info RELEASE.nzb`: format, store vs compressed, solid and header/data encryption from the 1–3 articles holding headers. Handles split 7z, encrypted headers (with `--password` or NZB metadata), and obfuscated names by signature; JSON report (#230).
+
 ### Changed
 - RAR4/RAR5 header parsing and the 7z metadata limits moved to `pesto::archive`, shared with pesto's pre-post archive inspection (#229). No behaviour change.
 

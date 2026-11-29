@@ -15,7 +15,7 @@ given, penne loads it from the OS-standard location: $XDG_CONFIG_HOME/penne/conf
 (or, failing that, ~/.config/penne/config.toml) on Linux/macOS, or \
 %APPDATA%\\penne\\config.toml on Windows. Create that file interactively \
 with `penne --config`, or point at a specific file with `--config <FILE>`.",
-after_help = "QUICK START:\n  penne --config                         Configure a news server\n  penne check RELEASE.nzb                Verify availability without downloading\n  penne check RELEASE.nzb --fail-fast -q Stop at the first confirmed miss\n  penne hashes RELEASE.nzb               Extract declared PAR2 file hashes\n  penne mediainfo RELEASE.nzb            Inspect media with partial downloads\n  penne download RELEASE.nzb             Download, repair, and extract\n\n\
+after_help = "QUICK START:\n  penne --config                         Configure a news server\n  penne check RELEASE.nzb                Verify availability without downloading\n  penne check RELEASE.nzb --fail-fast -q Stop at the first confirmed miss\n  penne hashes RELEASE.nzb               Extract declared PAR2 file hashes\n  penne mediainfo RELEASE.nzb            Inspect media with partial downloads\n  penne archive-info RELEASE.nzb         Report archive format and store/compressed mode\n  penne download RELEASE.nzb             Download, repair, and extract\n\n\
 Run `penne <command> --help` (or `penne help <command>`) for command options."
 )]
 pub(super) struct Cli {
@@ -91,6 +91,28 @@ pub(super) enum Command {
         #[arg(long, value_enum, default_value = "json")]
         format: MediaInfoFormat,
         /// Also save the report to a UTF-8 file, in the selected format.
+        #[arg(long, short = 'o', value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Use only the named configured servers.
+        #[arg(long = "server")]
+        server: Vec<String>,
+    },
+    /// Report archive packaging (format, store vs compressed, encryption)
+    /// from the 1-3 articles that hold the headers.
+    #[command(
+        name = "archive-info",
+        about = "Report how an NZB's payload is packaged, fetching only header articles"
+    )]
+    ArchiveInfo {
+        /// Path to the NZB file.
+        nzb: PathBuf,
+        /// Maximum transfer budget in bytes (complete articles are fetched).
+        #[arg(long, default_value_t = 4 * 1024 * 1024)]
+        max_bytes: u64,
+        /// Archive password. Overrides the NZB's password metadata.
+        #[arg(long)]
+        password: Option<String>,
+        /// Also save the JSON report to a UTF-8 file.
         #[arg(long, short = 'o', value_name = "FILE")]
         output: Option<PathBuf>,
         /// Use only the named configured servers.
