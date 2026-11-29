@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- RAR4/RAR5 header parsing and the 7z metadata limits moved to `pesto::archive`, shared with pesto's pre-post archive inspection (#229). No behaviour change.
+
 ## [0.7.1] — 2026-11-21
 
 ### Fixed

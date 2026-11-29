@@ -320,7 +320,8 @@ pub async fn run_upload(
                     .cloned()
                     .chain(crate::compress::archive_tag(
                         created_format,
-                        inputs.iter().map(|f| f.name.as_str()),
+                        inputs.iter().map(|f| (f.name.as_str(), f.path.as_path())),
+                        effective_password.as_deref(),
                     ))
                     .collect(),
             };

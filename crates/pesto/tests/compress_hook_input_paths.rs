@@ -150,14 +150,42 @@ fn loose_upload_declares_no_archive() {
 #[test]
 fn archive_pesto_did_not_create_gets_no_archive_tag() {
     let dir = tempfile::tempdir().unwrap();
-    // Bytes do not matter: pesto posts the file as given and must not guess
-    // how an archive it did not create was made.
+    // Named like an archive but unreadable: pesto posts it as given and
+    // must not guess how it was made.
     let input = dir.path().join("movie.part1.rar");
     std::fs::write(&input, vec![0xABu8; 64]).unwrap();
 
     let nzb = post_and_read_nzb(dir.path(), &[], &[input]);
     assert!(nzb.contains("movie.part1.rar"), "{nzb}");
     assert!(!nzb.contains("archive:"), "unexpected archive tag: {nzb}");
+}
+
+#[test]
+fn pre_existing_archive_is_inspected_from_disk() {
+    let Some(bin) = pesto::compress::find_binary("7z") else {
+        eprintln!("skipping: 7z not found in PATH");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let movie = dir.path().join("movie.mkv");
+    std::fs::write(&movie, vec![0x41u8; 64 * 1024]).unwrap();
+    // A compressed 7z made outside pesto: posted as given, but its headers
+    // say how it was made (issue #229, part A).
+    let archive = dir.path().join("movie.7z");
+    let status = Command::new(bin)
+        .args(["a", "-mx=5", "-bd", "-y"])
+        .arg(&archive)
+        .arg(&movie)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let nzb = post_and_read_nzb(dir.path(), &[], &[archive]);
+    assert!(
+        nzb.contains(r#"<meta type="tag">archive:7z-compressed</meta>"#),
+        "missing archive tag: {nzb}"
+    );
 }
 
 fn which_7z_missing() -> bool {

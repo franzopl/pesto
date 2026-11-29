@@ -8,9 +8,11 @@
 //! The tag only states what pesto **knows**:
 //! - pesto created the archive → `archive:<fmt>-store` (every backend runs in
 //!   store mode: `-mx=0` for 7z/zip, `-m0` for RAR, see `backend.rs`);
-//! - nothing was archived and no input looks like an archive → `archive:none`;
-//! - an input is an archive pesto did not create → **no tag**: how it was made
-//!   is unknown, and the tag never guesses.
+//! - nothing was archived and no input is an archive → `archive:none`;
+//! - an input is an archive pesto did not create → pesto reads its headers
+//!   from disk (part A of #229): `archive:<fmt>-store`, `archive:<fmt>-compressed`,
+//!   or `archive:<fmt>` when encrypted headers hide the mode. An archive it
+//!   cannot read leaves the upload without a tag: the tag never guesses.
 //!
 //! Why this is not redundant with "pesto always uses store mode": the `.nzb`
 //! does not identify its generator, and pesto also posts archives it did not
@@ -26,22 +28,42 @@ pub const ARCHIVE_TAG_PREFIX: &str = "archive:";
 /// Tag for one upload, or `None` when pesto cannot know the packaging.
 ///
 /// `created` is the format pesto archived the inputs with (`None` when it
-/// posted them as given); `posted_names` are the names that go on the wire.
+/// posted them as given); `posted` pairs each published name with the file
+/// that goes on the wire. Archives pesto did not create are inspected from
+/// disk ([`crate::archive::probe_volumes`]): store, compressed, or format
+/// only when their headers are encrypted and `password` does not open them.
+/// An archive that cannot be read leaves the whole upload without a tag.
 pub fn archive_tag<'a>(
     created: Option<ArchiveFormat>,
-    posted_names: impl IntoIterator<Item = &'a str>,
+    posted: impl IntoIterator<Item = (&'a str, &'a Path)>,
+    password: Option<&str>,
 ) -> Option<String> {
     if let Some(format) = created {
         return Some(format!("{ARCHIVE_TAG_PREFIX}{}-store", format.extension()));
     }
-    let mut any = false;
-    for name in posted_names {
-        any = true;
-        if looks_like_archive(name) {
-            return None;
-        }
+    let posted: Vec<(&str, &Path)> = posted.into_iter().collect();
+    if posted.is_empty() {
+        return None;
     }
-    any.then(|| format!("{ARCHIVE_TAG_PREFIX}none"))
+    let sets = crate::archive::archive_sets(posted.iter().copied());
+    if sets.is_empty() {
+        return Some(format!("{ARCHIVE_TAG_PREFIX}none"));
+    }
+    let tags: Vec<Option<String>> = sets
+        .iter()
+        .map(|volumes| match crate::archive::probe_volumes(volumes, password) {
+            Ok(info) => Some(info.nzb_tag()),
+            Err(error) => {
+                tracing::warn!(
+                    archive = %volumes[0].display(),
+                    error = %format!("{error:#}"),
+                    "archive tag: cannot inspect archive; leaving the .nzb without an archive tag"
+                );
+                None
+            }
+        })
+        .collect();
+    combine_archive_tags(tags.iter().map(Option::as_deref))
 }
 
 /// One tag for a combined NZB (a `--season` pack) from its entries' tags.
@@ -67,90 +89,49 @@ pub fn combine_archive_tags<'a>(tags: impl IntoIterator<Item = Option<&'a str>>)
     })
 }
 
-/// RAR (`.rar`, `.partNN.rar`, `.rNN`), 7z (`.7z`, `.7z.NNN`) or ZIP
-/// (`.zip`, `.zip.NNN`, `.zNN`) by file name, case-insensitively.
-fn looks_like_archive(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    let file = Path::new(&lower);
-    let Some(ext) = file.extension().and_then(|e| e.to_str()) else {
-        return false;
-    };
-    if matches!(ext, "rar" | "7z" | "zip")
-        || is_numbered(ext, 'r', 2..=3)
-        || is_numbered(ext, 'z', 2..=2)
-    {
-        return true;
-    }
-    // Split volumes: `name.7z.001`, `name.zip.001`.
-    ext.len() == 3
-        && ext.bytes().all(|b| b.is_ascii_digit())
-        && file
-            .file_stem()
-            .and_then(|stem| Path::new(stem).extension())
-            .and_then(|e| e.to_str())
-            .is_some_and(|inner| matches!(inner, "7z" | "zip"))
-}
-
-fn is_numbered(ext: &str, letter: char, digits: std::ops::RangeInclusive<usize>) -> bool {
-    ext.strip_prefix(letter).is_some_and(|rest| {
-        digits.contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn tag(created: Option<ArchiveFormat>, names: &[&str], dir: &Path) -> Option<String> {
+        let paths: Vec<std::path::PathBuf> = names.iter().map(|n| dir.join(n)).collect();
+        let posted = names.iter().copied().zip(paths.iter().map(|p| p.as_path()));
+        archive_tag(created, posted, None)
+    }
+
     #[test]
     fn created_archives_are_store_mode() {
+        let dir = tempfile::tempdir().unwrap();
         let names = ["x.7z.001"];
-        assert_eq!(
-            archive_tag(Some(ArchiveFormat::SevenZip), names).as_deref(),
-            Some("archive:7z-store")
-        );
-        assert_eq!(
-            archive_tag(Some(ArchiveFormat::Zip), names).as_deref(),
-            Some("archive:zip-store")
-        );
-        assert_eq!(
-            archive_tag(Some(ArchiveFormat::Rar), names).as_deref(),
-            Some("archive:rar-store")
-        );
-    }
-
-    #[test]
-    fn loose_files_are_none() {
-        let names = [
-            "Movie.2026.1080p.mkv",
-            "Movie.2026.1080p.nfo",
-            "Sample/sample.mkv",
-        ];
-        assert_eq!(archive_tag(None, names).as_deref(), Some("archive:none"));
-    }
-
-    #[test]
-    fn archives_pesto_did_not_create_get_no_tag() {
-        for archive in [
-            "Movie.rar",
-            "Movie.part01.rar",
-            "Movie.r00",
-            "Movie.r123",
-            "Movie.7z",
-            "Movie.7z.001",
-            "Movie.ZIP",
-            "Movie.zip.002",
-            "Movie.z01",
+        for (format, expected) in [
+            (ArchiveFormat::SevenZip, "archive:7z-store"),
+            (ArchiveFormat::Zip, "archive:zip-store"),
+            (ArchiveFormat::Rar, "archive:rar-store"),
         ] {
             assert_eq!(
-                archive_tag(None, ["Movie.nfo", archive]),
-                None,
-                "{archive} should be treated as a pre-existing archive"
+                tag(Some(format), &names, dir.path()).as_deref(),
+                Some(expected)
             );
         }
     }
 
     #[test]
+    fn loose_files_are_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = [
+            "Movie.2026.1080p.mkv",
+            "Movie.2026.1080p.nfo",
+            "Sample/sample.mkv",
+        ];
+        assert_eq!(
+            tag(None, &names, dir.path()).as_deref(),
+            Some("archive:none")
+        );
+    }
+
+    #[test]
     fn look_alikes_are_not_archives() {
+        let dir = tempfile::tempdir().unwrap();
         for name in [
             "Movie.mp4",
             "Movie.r",
@@ -160,7 +141,7 @@ mod tests {
             "Movie.z1",
         ] {
             assert_eq!(
-                archive_tag(None, [name]).as_deref(),
+                tag(None, &[name], dir.path()).as_deref(),
                 Some("archive:none"),
                 "{name} is not an archive"
             );
@@ -168,8 +149,21 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_archive_leaves_no_tag() {
+        // Named like an archive, but garbage (or missing): never guess.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Movie.part1.rar"), b"not a rar").unwrap();
+        assert_eq!(
+            tag(None, &["Movie.nfo", "Movie.part1.rar"], dir.path()),
+            None
+        );
+        assert_eq!(tag(None, &["Missing.7z"], dir.path()), None);
+    }
+
+    #[test]
     fn nothing_posted_gets_no_tag() {
-        assert_eq!(archive_tag(None, []), None);
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(tag(None, &[], dir.path()), None);
     }
 
     #[test]
