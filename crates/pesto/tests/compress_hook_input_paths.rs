@@ -72,19 +72,14 @@ fn handle_connection(stream: TcpStream) {
     }
 }
 
-#[test]
-fn compression_posts_the_archive_without_executing_hooks() {
-    if which_7z_missing() {
-        eprintln!("skipping: 7z not found in PATH");
-        return;
-    }
-
+/// Post `inputs` through the mock server and return the written `.nzb`.
+fn post_and_read_nzb(
+    dir: &std::path::Path,
+    extra: &[&str],
+    inputs: &[std::path::PathBuf],
+) -> String {
     let addr = spawn_accepting_server();
-    let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("movie.mkv");
-    std::fs::write(&input, vec![0xABu8; 64]).unwrap();
-    let out = dir.path().join("out.nzb");
-
+    let out = dir.join("out.nzb");
     let xdg_home = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_pesto"))
         .env("XDG_CONFIG_HOME", xdg_home.path())
@@ -100,9 +95,9 @@ fn compression_posts_the_archive_without_executing_hooks() {
             "--no-history",
             "--no-session-log",
         ])
-        .arg("--compress")
+        .args(extra)
         .args(["-o", out.to_str().unwrap()])
-        .arg(&input)
+        .args(inputs)
         .output()
         .expect("failed to run pesto");
 
@@ -113,12 +108,56 @@ fn compression_posts_the_archive_without_executing_hooks() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    std::fs::read_to_string(out).unwrap()
+}
 
-    let nzb = std::fs::read_to_string(out).unwrap();
+#[test]
+fn compression_posts_the_archive_without_executing_hooks() {
+    if which_7z_missing() {
+        eprintln!("skipping: 7z not found in PATH");
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("movie.mkv");
+    std::fs::write(&input, vec![0xABu8; 64]).unwrap();
+
+    let nzb = post_and_read_nzb(dir.path(), &["--compress"], &[input]);
     assert!(
         nzb.contains(".7z"),
         "the upload must contain the compressed archive: {nzb}"
     );
+    // Issue #229: pesto created the archive, so it declares the store mode.
+    assert!(
+        nzb.contains(r#"<meta type="tag">archive:7z-store</meta>"#),
+        "missing archive tag: {nzb}"
+    );
+}
+
+#[test]
+fn loose_upload_declares_no_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("movie.mkv");
+    std::fs::write(&input, vec![0xABu8; 64]).unwrap();
+
+    let nzb = post_and_read_nzb(dir.path(), &[], &[input]);
+    assert!(
+        nzb.contains(r#"<meta type="tag">archive:none</meta>"#),
+        "missing archive:none tag: {nzb}"
+    );
+}
+
+#[test]
+fn archive_pesto_did_not_create_gets_no_archive_tag() {
+    let dir = tempfile::tempdir().unwrap();
+    // Bytes do not matter: pesto posts the file as given and must not guess
+    // how an archive it did not create was made.
+    let input = dir.path().join("movie.part1.rar");
+    std::fs::write(&input, vec![0xABu8; 64]).unwrap();
+
+    let nzb = post_and_read_nzb(dir.path(), &[], &[input]);
+    assert!(nzb.contains("movie.part1.rar"), "{nzb}");
+    assert!(!nzb.contains("archive:"), "unexpected archive tag: {nzb}");
 }
 
 fn which_7z_missing() -> bool {

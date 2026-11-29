@@ -19,6 +19,8 @@ pub(crate) struct ArtifactRequest<'a> {
     pub(crate) entry_label: &'a str,
     pub(crate) total_bytes: u64,
     pub(crate) duration_secs: f64,
+    /// `archive:` tag (issue #229); `None` when pesto cannot know.
+    pub(crate) archive_tag: Option<&'a str>,
 }
 
 pub(crate) async fn write(request: ArtifactRequest<'_>) -> Result<Option<PathBuf>> {
@@ -32,6 +34,7 @@ pub(crate) async fn write(request: ArtifactRequest<'_>) -> Result<Option<PathBuf
         entry_label,
         total_bytes,
         duration_secs,
+        archive_tag,
     } = request;
     let Some(stem) = nzb_out_path else {
         return Ok(nzb_user_dest);
@@ -54,6 +57,7 @@ pub(crate) async fn write(request: ArtifactRequest<'_>) -> Result<Option<PathBuf
     let config = &params.config;
     let mut nzb_tags = config.nzb_tags.clone();
     add_obfuscation_tag(&mut nzb_tags, &config.obfuscate);
+    nzb_tags.extend(archive_tag.map(str::to_string));
     let metadata = NzbMeta {
         name: config.nzb_title.clone(),
         password: config

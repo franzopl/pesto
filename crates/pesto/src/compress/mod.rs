@@ -20,10 +20,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 mod backend;
+mod nzb_tag;
 mod volumes;
 
 pub use backend::find_binary;
 use backend::*;
+pub use nzb_tag::{archive_tag, combine_archive_tags, ARCHIVE_TAG_PREFIX};
 use volumes::*;
 pub use volumes::{client_archive_name, volume_suffix};
 

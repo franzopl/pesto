@@ -187,6 +187,10 @@ pub(crate) async fn run_single_upload(
     timings.compress_ms = compression.elapsed_ms;
     let compress_temp_dir = compression.temp_dir;
     let light_compressed_prefix = compression.light_prefix;
+    let archive_tag = pesto::compress::archive_tag(
+        compression.format,
+        compression.inputs.iter().map(|f| f.name.as_str()),
+    );
     let inputs = compression.inputs;
 
     // Captured now, after `inputs` has taken its final (possibly compressed)
@@ -411,6 +415,7 @@ pub(crate) async fn run_single_upload(
         entry_label,
         total_bytes,
         duration_secs: upload_start.elapsed().as_secs_f64(),
+        archive_tag: archive_tag.as_deref(),
     })
     .await?;
 
@@ -496,6 +501,7 @@ pub(crate) async fn run_single_upload(
         nzb_path: nzb_reported_path,
         posted_paths,
         compress_temp_dir,
+        archive_tag,
     })
 }
 

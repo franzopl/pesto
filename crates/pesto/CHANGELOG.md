@@ -12,6 +12,9 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+### Added
+- `.nzb` output declares the payload packaging as `<meta type="tag">archive:…</meta>`: `archive:<7z|zip|rar>-store` when pesto created the archive, `archive:none` for loose files, `archive:mixed` for season packs packaged differently, and no tag for archives pesto did not create (#229). Covers the CLI, `--season` packs and the library `run_upload` path.
+
 ### Fixed
 
 - Building from source no longer fails at dependency fetch. `bdinfo-rs-core`

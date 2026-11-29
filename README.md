@@ -1053,6 +1053,22 @@ If `--nzb-tag` is used on the command line, it replaces any `nzb_tags` set in
 so an indexer can tell an obfuscated release apart from a plain one without
 inspecting article headers.
 
+pesto also declares how the payload is packaged with an `archive:` tag, so an
+indexer can tell a release that plays without extraction (loose files or a
+store-mode archive, which streaming tools such as nzbdav can read directly)
+from one that has to be downloaded and extracted first:
+
+| Tag | When |
+|---|---|
+| `archive:7z-store` / `archive:zip-store` / `archive:rar-store` | pesto created the archive (`--compress`, or the implicit 7z when a password is set). Every pesto archive is store mode (`-mx=0` / `-m0`). |
+| `archive:none` | Nothing was archived and no input looks like an archive. |
+| `archive:mixed` | A `--season` pack whose episodes were packaged differently. |
+| *(no tag)* | An input is an archive pesto did not create (`.rar`, `.rNN`, `.7z`, `.7z.NNN`, `.zip`, `.zNN`): how it was made is unknown, and the tag never guesses. |
+
+"pesto always uses store mode" is not enough for an indexer on its own: the
+`.nzb` does not name its generator, and pesto also posts archives it did not
+create.
+
 ### NZB output path
 
 By default the `.nzb` (and `.nfo` when `--nfo` is enabled) are saved in the

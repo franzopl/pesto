@@ -14,6 +14,8 @@ pub(crate) struct CompressionOutcome {
     pub(crate) temp_dir: Option<PathBuf>,
     pub(crate) light_prefix: Option<String>,
     pub(crate) elapsed_ms: Option<u128>,
+    /// Format pesto archived the inputs with; `None` when posted as given.
+    pub(crate) format: Option<ArchiveFormat>,
 }
 
 pub(crate) async fn run(
@@ -35,6 +37,7 @@ pub(crate) async fn run(
             temp_dir: None,
             light_prefix: None,
             elapsed_ms: None,
+            format: None,
         });
     };
 
@@ -155,6 +158,7 @@ pub(crate) async fn run(
         temp_dir: Some(temp_dir),
         light_prefix,
         elapsed_ms: Some(elapsed_ms),
+        format: Some(format),
     })
 }
 

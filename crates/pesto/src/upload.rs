@@ -78,11 +78,13 @@ pub async fn run_upload(
     // See the CLI pipeline: `light` compression publishes one opaque archive
     // identity consistently in the wire headers, NZB and PAR2 metadata.
     let mut light_compressed_prefix: Option<String> = None;
+    let mut created_format: Option<ArchiveFormat> = None;
 
     if let Some(fmt_str) = &compress_format_str {
         let format = ArchiveFormat::parse(fmt_str).ok_or_else(|| {
             anyhow::anyhow!("unknown compression format `{fmt_str}`; supported: 7z, zip, rar")
         })?;
+        created_format = Some(format);
 
         let client_archive_stem = upload_root(&inputs)
             .or_else(|| {
@@ -312,7 +314,15 @@ pub async fn run_upload(
                 imdb_id: config.imdb_id.clone(),
                 tvdb_id: config.tvdb_id.clone(),
                 mal_id: config.mal_id.clone(),
-                tags: config.nzb_tags.clone(),
+                tags: config
+                    .nzb_tags
+                    .iter()
+                    .cloned()
+                    .chain(crate::compress::archive_tag(
+                        created_format,
+                        inputs.iter().map(|f| f.name.as_str()),
+                    ))
+                    .collect(),
             };
             crate::memory::set_phase(crate::memory::Phase::Nzb);
             let xml = crate::nzb::generate(
