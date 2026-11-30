@@ -412,6 +412,10 @@ pub struct CompressionSection {
     /// `format = "7z"`; rejected with `"zip"` (7z's zip backend has no
     /// volume support). See [`crate::compress::compress`].
     pub volume_size: Option<String>,
+    /// Compression level, 0 (store, the default) to 9. Video and audio are
+    /// already compressed: a level above 0 barely shrinks them and stops
+    /// streaming tools from reading the archive without extracting it.
+    pub level: Option<u8>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -494,6 +498,7 @@ pub struct Overrides {
     pub compress_temp_dir: Option<String>,
     pub compress_password: Option<String>,
     pub compress_volume_size: Option<String>,
+    pub compress_level: Option<u8>,
     pub nzb_title: Option<String>,
     pub nzb_password: Option<String>,
     pub nzb_category: Option<String>,
@@ -593,6 +598,9 @@ pub struct Config {
     pub compress_temp_dir: Option<PathBuf>,
     pub compress_password: Option<String>,
     pub compress_volume_size: Option<String>,
+    /// `--compress-level`: 0 (store, the default) to 9. See
+    /// [`crate::compress::compress_at_level`].
+    pub compress_level: u8,
     pub nzb_title: Option<String>,
     pub nzb_password: Option<String>,
     pub nzb_category: Option<String>,

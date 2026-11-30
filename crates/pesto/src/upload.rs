@@ -152,14 +152,16 @@ pub async fn run_upload(
         let compress_dest = tmp_dir;
         let compress_pass = effective_password.clone();
         let compress_volume_size = config.compress_volume_size.clone();
+        let compress_level = config.compress_level;
         let result = tokio::task::spawn_blocking(move || {
-            crate::compress::compress(
+            crate::compress::compress_at_level(
                 &compress_inputs,
                 &compress_stem,
                 &compress_dest,
                 format,
                 compress_pass.as_deref(),
                 compress_volume_size.as_deref(),
+                compress_level,
             )
         })
         .await
@@ -319,7 +321,7 @@ pub async fn run_upload(
                     .iter()
                     .cloned()
                     .chain(crate::compress::archive_tag(
-                        created_format,
+                        created_format.map(|f| (f, config.compress_level)),
                         inputs.iter().map(|f| (f.name.as_str(), f.path.as_path())),
                         effective_password.as_deref(),
                     ))

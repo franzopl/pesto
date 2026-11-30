@@ -6,15 +6,16 @@
 //! without fetching any article.
 //!
 //! The tag only states what pesto **knows**:
-//! - pesto created the archive → `archive:<fmt>-store` (every backend runs in
-//!   store mode: `-mx=0` for 7z/zip, `-m0` for RAR, see `backend.rs`);
+//! - pesto created the archive → `archive:<fmt>-store` at the default level 0
+//!   (`-mx=0` for 7z/zip, `-m0` for RAR, see `backend.rs`), or
+//!   `archive:<fmt>-compressed` with `--compress-level` above 0;
 //! - nothing was archived and no input is an archive → `archive:none`;
 //! - an input is an archive pesto did not create → pesto reads its headers
 //!   from disk (part A of #229): `archive:<fmt>-store`, `archive:<fmt>-compressed`,
 //!   or `archive:<fmt>` when encrypted headers hide the mode. An archive it
 //!   cannot read leaves the upload without a tag: the tag never guesses.
 //!
-//! Why this is not redundant with "pesto always uses store mode": the `.nzb`
+//! Why this is not redundant with "pesto uses store mode by default": the `.nzb`
 //! does not identify its generator, and pesto also posts archives it did not
 //! create, so an indexer cannot infer the mode from "this looks like pesto".
 
@@ -27,19 +28,21 @@ pub const ARCHIVE_TAG_PREFIX: &str = "archive:";
 
 /// Tag for one upload, or `None` when pesto cannot know the packaging.
 ///
-/// `created` is the format pesto archived the inputs with (`None` when it
-/// posted them as given); `posted` pairs each published name with the file
+/// `created` is the format and `--compress-level` pesto archived the inputs
+/// with (`None` when it posted them as given): level 0 is store mode,
+/// anything else `-compressed`; `posted` pairs each published name with the file
 /// that goes on the wire. Archives pesto did not create are inspected from
 /// disk ([`crate::archive::probe_volumes`]): store, compressed, or format
 /// only when their headers are encrypted and `password` does not open them.
 /// An archive that cannot be read leaves the whole upload without a tag.
 pub fn archive_tag<'a>(
-    created: Option<ArchiveFormat>,
+    created: Option<(ArchiveFormat, u8)>,
     posted: impl IntoIterator<Item = (&'a str, &'a Path)>,
     password: Option<&str>,
 ) -> Option<String> {
-    if let Some(format) = created {
-        return Some(format!("{ARCHIVE_TAG_PREFIX}{}-store", format.extension()));
+    if let Some((format, level)) = created {
+        let mode = if level == 0 { "store" } else { "compressed" };
+        return Some(format!("{ARCHIVE_TAG_PREFIX}{}-{mode}", format.extension()));
     }
     let posted: Vec<(&str, &Path)> = posted.into_iter().collect();
     if posted.is_empty() {
@@ -93,7 +96,7 @@ pub fn combine_archive_tags<'a>(tags: impl IntoIterator<Item = Option<&'a str>>)
 mod tests {
     use super::*;
 
-    fn tag(created: Option<ArchiveFormat>, names: &[&str], dir: &Path) -> Option<String> {
+    fn tag(created: Option<(ArchiveFormat, u8)>, names: &[&str], dir: &Path) -> Option<String> {
         let paths: Vec<std::path::PathBuf> = names.iter().map(|n| dir.join(n)).collect();
         let posted = names.iter().copied().zip(paths.iter().map(|p| p.as_path()));
         archive_tag(created, posted, None)
@@ -109,10 +112,14 @@ mod tests {
             (ArchiveFormat::Rar, "archive:rar-store"),
         ] {
             assert_eq!(
-                tag(Some(format), &names, dir.path()).as_deref(),
+                tag(Some((format, 0)), &names, dir.path()).as_deref(),
                 Some(expected)
             );
         }
+        assert_eq!(
+            tag(Some((ArchiveFormat::SevenZip, 5)), &names, dir.path()).as_deref(),
+            Some("archive:7z-compressed")
+        );
     }
 
     #[test]

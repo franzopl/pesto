@@ -308,3 +308,53 @@ fn rar_basename_only_contract() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rar_method_spreads_levels_over_rar_methods() {
+    let methods: Vec<u8> = (0..=9).map(rar_method).collect();
+    assert_eq!(methods, [0, 1, 1, 2, 2, 3, 3, 4, 4, 5]);
+}
+
+#[test]
+fn compress_level_out_of_range_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = compress_at_level(
+        &[],
+        "stem",
+        dir.path(),
+        ArchiveFormat::SevenZip,
+        None,
+        None,
+        10,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("0-9"), "{err}");
+}
+
+/// Level 0 stays store mode and a higher level really compresses, as read
+/// back from the archive headers (skipped without the `7z` binary).
+#[test]
+fn compress_level_controls_store_vs_compressed() {
+    if find_binary("7z").is_none() {
+        eprintln!("skipping: 7z not found in PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("book.txt");
+    std::fs::write(&src, "lorem ipsum ".repeat(20_000)).unwrap();
+    for (level, stored) in [(0u8, true), (5u8, false)] {
+        let dest = dir.path().join(format!("out{level}"));
+        let result = compress_at_level(
+            std::slice::from_ref(&src),
+            "stem",
+            &dest,
+            ArchiveFormat::SevenZip,
+            None,
+            None,
+            level,
+        )
+        .unwrap();
+        let info = crate::archive::probe_volumes(&[result.path], None).unwrap();
+        assert_eq!(info.stored, Some(stored), "level {level}");
+    }
+}

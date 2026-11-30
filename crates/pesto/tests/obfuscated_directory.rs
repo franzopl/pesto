@@ -46,6 +46,7 @@ fn dry_run_config(obfuscate: ObfuscateMode) -> Config {
         compress_format: None,
         compress_password: None,
         compress_volume_size: None,
+        compress_level: 0,
         nzb_title: None,
         nzb_password: None,
         nzb_category: None,

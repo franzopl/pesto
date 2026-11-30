@@ -535,6 +535,11 @@ pesto --compress movie.mkv
 # Explicit format
 pesto --compress=zip movie.mkv
 pesto --compress=rar movie.mkv
+
+# Real compression (opt-in). Pays off for text-heavy payloads such as
+# e-books or software; video and audio barely shrink, and the archive can no
+# longer be streamed without extracting it. The .nzb says archive:7z-compressed.
+pesto --compress --compress-level 7 ebooks/
 ```
 
 ### Password-protected archive
@@ -1060,14 +1065,15 @@ from one that has to be downloaded and extracted first:
 
 | Tag | When |
 |---|---|
-| `archive:7z-store` / `archive:zip-store` / `archive:rar-store` | pesto created the archive (`--compress`, or the implicit 7z when a password is set). Every pesto archive is store mode (`-mx=0` / `-m0`). |
+| `archive:7z-store` / `archive:zip-store` / `archive:rar-store` | pesto created the archive (`--compress`, or the implicit 7z when a password is set) in store mode, the default (`-mx=0` / `-m0`). |
 | `archive:none` | Nothing was archived and no input looks like an archive. |
+| `archive:<7z\|zip\|rar>-compressed` | pesto created the archive with `--compress-level` above 0. |
 | `archive:mixed` | A `--season` pack whose episodes were packaged differently. |
 | `archive:<rar\|7z\|zip>-store` / `-compressed` | An input is an archive pesto did not create (`.rar`, `.partNN.rar`, `.rNN`, `.7z`, `.7z.NNN`, `.zip`, `.zNN`): pesto reads its headers from disk before posting (headers only, never the payload). |
 | `archive:<rar\|7z\|zip>` | Same, but encrypted headers hide the mode (RAR `-hp`; 7z `-mhe` without the right `--password`). |
 | *(no tag)* | Such an archive cannot be read (damaged, or not really an archive). The tag never guesses. |
 
-"pesto always uses store mode" is not enough for an indexer on its own: the
+"pesto uses store mode by default" is not enough for an indexer on its own: the
 `.nzb` does not name its generator, and pesto also posts archives it did not
 create.
 
@@ -1317,6 +1323,7 @@ picked up automatically — no config change needed.
 | **Compression** | | | |
 | `--compress [FORMAT]` | `compression.format` | off | Bundle into an archive (`7z`, `zip`, `rar`) |
 | `--compress-temp-dir <DIR>` | `compression.temp_dir` | OS temp dir | Where the `--compress` archive is staged before posting |
+| `--compress-level <0-9>` | `compression.level` | `0` (store) | Real compression; breaks streaming without extraction. RAR maps to `-m0`…`-m5` |
 | `--password [PASSWORD]` | — | — | Archive password; bare flag = random |
 | **Output** | | | |
 | `-o`, `--out <PATH>` | `output.nzb` | derived | Explicit `.nzb` output path |

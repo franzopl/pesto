@@ -65,6 +65,7 @@ impl Cli {
             compress_format: self.compress.clone(),
             compress_temp_dir: self.compress_temp_dir.clone(),
             compress_volume_size: self.compress_volume_size.clone(),
+            compress_level: self.compress_level,
             // None → no password (flag absent, or bare `--password` for
             // auto-random). Some(s) → an explicit password, reused verbatim
             // by every entry under --each/--season/--watch. The bare-flag

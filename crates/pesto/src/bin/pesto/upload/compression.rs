@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use pesto::compress::{compress, existing_archive, ArchiveFormat};
+use pesto::compress::{compress_at_level, existing_archive, ArchiveFormat};
 use pesto::config::{Config, ObfuscateMode};
 use tracing::info;
 
@@ -16,6 +16,8 @@ pub(crate) struct CompressionOutcome {
     pub(crate) elapsed_ms: Option<u128>,
     /// Format pesto archived the inputs with; `None` when posted as given.
     pub(crate) format: Option<ArchiveFormat>,
+    /// `--compress-level` the archive was built with (0 = store).
+    pub(crate) level: u8,
 }
 
 pub(crate) async fn run(
@@ -38,6 +40,7 @@ pub(crate) async fn run(
             light_prefix: None,
             elapsed_ms: None,
             format: None,
+            level: 0,
         });
     };
 
@@ -72,7 +75,12 @@ pub(crate) async fn run(
         .clone()
         .unwrap_or_else(std::env::temp_dir);
     let temp_dir = if config.resume {
-        temp_base.join(format!("pesto_compress_{archive_stem}"))
+        // The level is part of the name so `--resume` never reuses an
+        // archive built at another `--compress-level`.
+        match config.compress_level {
+            0 => temp_base.join(format!("pesto_compress_{archive_stem}")),
+            level => temp_base.join(format!("pesto_compress_{archive_stem}_l{level}")),
+        }
     } else {
         temp_base.join(format!(
             "pesto_compress_{}_{}",
@@ -102,6 +110,13 @@ pub(crate) async fn run(
     });
 
     let volume_size = config.compress_volume_size.clone();
+    let level = config.compress_level;
+    if level > 0 && inputs.iter().any(|f| is_media_name(&f.name)) {
+        eprintln!(
+            "warning: --compress-level {level} barely shrinks video/audio and stops streaming \
+             tools from reading the archive without extracting it; level 0 (store) is the default"
+        );
+    }
     let existing = config
         .resume
         .then(|| existing_archive(&temp_dir, &archive_stem, format, volume_size.as_deref()));
@@ -116,13 +131,14 @@ pub(crate) async fn run(
         let compress_stem = archive_stem.clone();
         let compress_password = effective_password.map(str::to_string);
         tokio::task::spawn_blocking(move || {
-            compress(
+            compress_at_level(
                 &filesystem_inputs,
                 &compress_stem,
                 &compress_dest,
                 format,
                 compress_password.as_deref(),
                 volume_size.as_deref(),
+                level,
             )
         })
         .await
@@ -159,6 +175,7 @@ pub(crate) async fn run(
         light_prefix,
         elapsed_ms: Some(elapsed_ms),
         format: Some(format),
+        level,
     })
 }
 
@@ -173,4 +190,37 @@ fn path_size(path: &Path) -> u64 {
             .map(|entry| path_size(&entry.path()))
             .sum(),
     }
+}
+
+/// Video/audio extensions: already compressed, and streamable only when the
+/// archive is store mode.
+fn is_media_name(name: &str) -> bool {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "mkv"
+            | "mp4"
+            | "m4v"
+            | "avi"
+            | "mov"
+            | "ts"
+            | "m2ts"
+            | "wmv"
+            | "webm"
+            | "mpg"
+            | "mpeg"
+            | "vob"
+            | "flv"
+            | "mp3"
+            | "flac"
+            | "m4a"
+            | "aac"
+            | "ogg"
+            | "opus"
+            | "wav"
+            | "m4b"
+    )
 }
