@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-11-30
+
 ### Added
 - `penne archive-info RELEASE.nzb`: format, store vs compressed, solid and header/data encryption from the 1–3 articles holding headers. Handles split 7z, encrypted headers (with `--password` or NZB metadata), and obfuscated names by signature; JSON report (#230).
 
