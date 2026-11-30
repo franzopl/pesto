@@ -563,10 +563,57 @@ async fn archive_info_sniffs_obfuscated_names() {
     assert_eq!(report.stored, Some(true));
     assert!(!report.notes.is_empty());
 
-    // No archive signature: could be loose media or a middle volume.
+    // No archive or media signature: could be a middle volume.
     let mut r = remote(vec![vec![0x1a; 64]], &["b19c4e7a2d5f8031"], 16);
     let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
     assert_eq!(report.format, "unknown");
+    assert_eq!(report.stored, None);
+}
+
+#[tokio::test]
+async fn archive_info_obfuscated_loose_media_is_none() {
+    let mut mkv = b"\x1a\x45\xdf\xa3".to_vec();
+    mkv.resize(4096, 0);
+    let mut mp4 = vec![0, 0, 0, 0x20];
+    mp4.extend(b"ftypisom");
+    mp4.resize(4096, 0);
+    let mut avi = b"RIFF\0\0\0\0AVI LIST".to_vec();
+    avi.resize(4096, 0);
+    let mut ts = vec![0u8; 4096];
+    for packet in ts.chunks_mut(188) {
+        packet[0] = 0x47;
+    }
+    let mut m2ts = vec![0u8; 4096];
+    for packet in m2ts.chunks_mut(192) {
+        if packet.len() > 4 {
+            packet[4] = 0x47;
+        }
+    }
+    let mut ps = b"\x00\x00\x01\xba".to_vec();
+    ps.resize(4096, 0);
+    for (payload, container) in [
+        (mkv, "Matroska"),
+        (mp4, "MP4"),
+        (avi, "AVI"),
+        (ts, "MPEG-TS"),
+        (m2ts, "M2TS"),
+        (ps, "MPEG-PS"),
+    ] {
+        let mut r = remote(vec![payload], &["4emhjsjGLu2SF7bJBpqyTEteom8RjND3"], 1024);
+        let report = info::inspect(&mut r, &info_options(None)).await.unwrap();
+        assert_eq!(report.format, "none", "{container}");
+        assert_eq!(report.confidence, "header", "{container}");
+        assert_eq!(report.stored, None, "{container}");
+        assert!(
+            report
+                .notes
+                .iter()
+                .any(|n| n == &format!("loose {container} by signature")),
+            "{container}: {:?}",
+            report.notes
+        );
+        assert_eq!(report.fetched_articles, 1, "{container}");
+    }
 }
 
 #[tokio::test]
