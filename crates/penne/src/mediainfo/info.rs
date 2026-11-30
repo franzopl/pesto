@@ -251,9 +251,19 @@ pub(super) async fn inspect<S: Source>(
                 .notes
                 .push("archive-named file has no RAR/7z/ZIP signature".into());
         }
-        // Obfuscated and no archive signature: could be loose media, or a
-        // middle volume of a split archive. Do not claim `none`.
-        None => {}
+        // Obfuscated and no archive signature: loose media when the file
+        // opens with a media container signature (a middle volume of a split
+        // archive starts mid-stream, not at a container header). Anything
+        // else could be such a middle volume, so `none` is not claimed.
+        None => {
+            let head = remote
+                .read(first, 0, size.min(MEDIA_SNIFF_BYTES) as usize)
+                .await?;
+            if let Some(container) = media_container(&head) {
+                report.format = "none";
+                report.notes.push(format!("loose {container} by signature"));
+            }
+        }
     }
     report.password_used = match usage {
         PasswordUse::Used => options.password_source,
@@ -269,6 +279,31 @@ pub(super) async fn inspect<S: Source>(
     report.downloaded_bytes = downloaded_bytes;
     report.fetched_articles = fetched_articles;
     Ok(report)
+}
+
+/// Bytes read to sniff a media container: three MPEG-TS packets.
+const MEDIA_SNIFF_BYTES: u64 = 3 * 188 + 1;
+
+/// Media container named by the file's opening bytes, if any.
+fn media_container(head: &[u8]) -> Option<&'static str> {
+    let at = |offset: usize, magic: &[u8]| head.get(offset..offset + magic.len()) == Some(magic);
+    let packets =
+        |start: usize, stride: usize| (0..3).all(|i| head.get(start + i * stride) == Some(&0x47));
+    if at(0, b"\x1a\x45\xdf\xa3") {
+        Some("Matroska")
+    } else if at(4, b"ftyp") {
+        Some("MP4")
+    } else if at(0, b"RIFF") && at(8, b"AVI ") {
+        Some("AVI")
+    } else if at(0, b"\x00\x00\x01\xba") {
+        Some("MPEG-PS")
+    } else if packets(0, 188) {
+        Some("MPEG-TS")
+    } else if packets(4, 192) {
+        Some("M2TS")
+    } else {
+        None
+    }
 }
 
 fn extension(name: &str) -> String {

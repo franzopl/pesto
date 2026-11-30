@@ -198,10 +198,11 @@ not an error.
 }
 ```
 
-- `format`: `none`, `rar4`, `rar5`, `7z`, `zip` or `unknown`. It is
-  `unknown` when names are obfuscated and the largest file has no archive
-  signature: that could be loose media or a middle volume, so `none` is
-  never claimed.
+- `format`: `none`, `rar4`, `rar5`, `7z`, `zip` or `unknown`. With
+  obfuscated names the largest file is sniffed: a Matroska, MP4, AVI,
+  MPEG-PS, MPEG-TS or M2TS header is loose media (`none`, with a note naming
+  the container). Neither an archive nor a media signature gives `unknown`,
+  since the file could be a middle volume.
 - `stored`: `true` for store mode, `false` for compressed, `null` when
   encrypted headers hide it (no password, or a wrong one).
 - `password_used`: `none`, `flag`, `nzb` or `wrong`. The password comes from

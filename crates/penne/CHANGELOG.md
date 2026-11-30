@@ -7,6 +7,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.1] — 2026-11-30
+
+### Fixed
+- `penne archive-info` on obfuscated names reported `unknown` for loose media. It now reads the opening bytes of the largest file and reports `none` when they are a Matroska, MP4, AVI, MPEG-PS, MPEG-TS or M2TS container header; the note says which. Files with neither an archive nor a media signature stay `unknown`, since they may be a middle volume.
+
 ## [0.8.0] — 2026-11-30
 
 ### Added
