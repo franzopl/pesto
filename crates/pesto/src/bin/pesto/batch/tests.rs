@@ -2,8 +2,6 @@ use super::*;
 use pesto::config::{Config, FileConfig, Overrides};
 use pesto::walk::apply_ext_filter;
 
-use crate::cleanup::CleanupMode;
-
 fn test_upload_params(groups: Vec<String>) -> Arc<UploadParams> {
     let mut file = FileConfig::default();
     file.server.host = Some("news.example.com".into());
@@ -20,6 +18,7 @@ fn test_upload_params(groups: Vec<String>) -> Arc<UploadParams> {
         renderer_opts: pesto::progress::RendererOptions::default(),
         ext_filter: Vec::new(),
         cleanup_mode: CleanupMode::Leave,
+        reuse_nzb: false,
     })
 }
 

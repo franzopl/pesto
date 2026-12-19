@@ -1,7 +1,7 @@
 //! Pure input and naming policy for batch and season uploads.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -11,9 +11,11 @@ use pesto::nzb::NzbMeta;
 use pesto::poster::PostedSegment;
 use tracing::info;
 
+use super::cleanup::CleanupMode;
 use super::output::expand_tilde;
+use super::reuse;
 use super::season::post_season_par2_volumes;
-use super::upload::{resolve_entry_password, UploadParams};
+use super::upload::{resolve_entry_password, UploadParams, UploadResult};
 use super::{add_obfuscation_tag, nfo_metadata_header, run_all_hooks, run_single_upload, HookEnv};
 
 fn is_artifact_entry(path: &Path) -> bool {
@@ -118,6 +120,45 @@ fn force_season_group(params: Arc<UploadParams>, is_season: bool) -> Arc<UploadP
     Arc::new(forced_params)
 }
 
+/// Extra passes over a season's incomplete episodes before giving up on the
+/// pack. Each pass already includes the usual per-article retries.
+const SEASON_RETRY_PASSES: u32 = 2;
+
+/// Give every episode of a season its own `.nzb` and `.pesto-state` paths.
+///
+/// `--out` and `output.nzb` name a single file. Applied to each episode they
+/// would make all of them share one state file, where a successful episode
+/// deletes the saved progress of an earlier incomplete one.
+fn separate_episode_outputs(params: Arc<UploadParams>, is_season: bool) -> Arc<UploadParams> {
+    if !is_season || (params.out.is_none() && params.nzb_default.is_none()) {
+        return params;
+    }
+    let mut params = (*params).clone();
+    params.out = None;
+    params.nzb_default = None;
+    Arc::new(params)
+}
+
+fn with_config(
+    params: &UploadParams,
+    edit: impl FnOnce(&mut pesto::config::Config),
+) -> UploadParams {
+    let mut config = (*params.config).clone();
+    edit(&mut config);
+    let mut params = params.clone();
+    params.config = Arc::new(config);
+    params
+}
+
+/// Whether another pass can complete this episode.
+///
+/// Only articles that failed to post or to verify qualify. A cancelled run
+/// stays cancelled, and an `Err` is a local problem (hook, compression, NZB
+/// conflict) that would repeat, possibly after posting everything again.
+fn can_retry(result: &Result<UploadResult>) -> bool {
+    matches!(result, Ok(r) if !r.cancelled && (r.had_failures || !r.inconclusive.is_empty()))
+}
+
 /// Removes every collected directory on drop.
 ///
 /// A `--season` batch defers each episode's compress-temp cleanup (see
@@ -184,7 +225,54 @@ pub(super) async fn run_batch(
         })
         .flatten();
 
-    let params = force_season_group(params, season_nzb.is_some());
+    let is_season = season_nzb.is_some();
+    let params = force_season_group(params, is_season);
+    let mut params = separate_episode_outputs(params, is_season);
+
+    // The season PAR2 and NFO read the sources after every episode has
+    // posted, and an incomplete pack needs them to be finished later. Clean
+    // up once the pack is written instead of after each episode.
+    let season_cleanup = if is_season {
+        let mut deferred = (*params).clone();
+        let mode = std::mem::replace(&mut deferred.cleanup_mode, CleanupMode::Leave);
+        params = Arc::new(deferred);
+        mode
+    } else {
+        CleanupMode::Leave
+    };
+
+    // Decided for every episode up front: a mismatch must stop the run before
+    // anything is posted.
+    let mut results: Vec<Option<Result<UploadResult>>> = Vec::new();
+    results.resize_with(entries.len(), || None);
+    if params.reuse_nzb {
+        reuse::ensure_supported(&params)?;
+        params = Arc::new(with_config(&params, |config| config.resume = true));
+        for ((entry, root), slot) in entries.iter().zip(&mut results) {
+            let mut entry_params = (*params).clone();
+            entry_params.exclusion_root = root.clone();
+            if let Some(adopted) = reuse::adopt_entry(&entry_params, entry)? {
+                eprintln!("reusing {}: already posted", release_label(entry));
+                *slot = Some(Ok(adopted));
+            }
+        }
+    }
+
+    // Episodes are retried after the first pass. Until the last one, hold back
+    // the `--allow-incomplete-nzb` output: publishing a gap (and running hooks
+    // on it) is only right once the retries could not fill it.
+    let retry_passes = if is_season && !params.config.dry_run && !params.config.par2_only {
+        SEASON_RETRY_PASSES
+    } else {
+        0
+    };
+    let first_pass_params = if retry_passes > 0 {
+        Arc::new(with_config(&params, |config| {
+            config.allow_incomplete_nzb = false
+        }))
+    } else {
+        Arc::clone(&params)
+    };
 
     // Whether each episode should keep its compressed archive on disk
     // (instead of deleting it right after posting) so the season's global
@@ -226,6 +314,9 @@ pub(super) async fn run_batch(
     let total_entries = entries.len();
     let mut handles = Vec::new();
     for (entry_idx, (entry, root)) in entries.iter().enumerate() {
+        if results[entry_idx].is_some() {
+            continue;
+        }
         // Acquire the permit before spawning so uploads start in the sorted
         // order. With the permit inside the task, the scheduler decided which
         // upload ran first, making --each non-deterministic.
@@ -234,7 +325,7 @@ pub(super) async fn run_batch(
             .await
             .expect("semaphore closed");
         let entry = entry.clone();
-        let mut entry_params = (*params).clone();
+        let mut entry_params = (*first_pass_params).clone();
         entry_params.exclusion_root = root.clone();
         let params = Arc::new(entry_params);
         let task_cancel = cancel.clone();
@@ -265,12 +356,70 @@ pub(super) async fn run_batch(
             )
             .await
         });
-        handles.push(handle);
+        handles.push((entry_idx, handle));
     }
 
-    for handle in handles {
-        match handle.await {
-            Ok(Ok(result)) => {
+    for (entry_idx, handle) in handles {
+        results[entry_idx] = Some(match handle.await {
+            Ok(result) => result,
+            Err(e) => Err(anyhow::anyhow!("upload task panicked: {e}")),
+        });
+    }
+
+    for pass in 1..=retry_passes {
+        let incomplete: Vec<usize> = (0..entries.len())
+            .filter(|&i| results[i].as_ref().is_some_and(can_retry))
+            .collect();
+        if incomplete.is_empty() || cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        eprintln!(
+            "\nseason: {} of {total_entries} episode(s) incomplete — retrying (pass {pass} of \
+             {retry_passes})",
+            incomplete.len()
+        );
+        for i in incomplete {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let (entry, root) = &entries[i];
+            let label = release_label(entry);
+            // A compressed episode is rebuilt, so its saved segments no longer
+            // apply. Drop the old archive first: the compressor would add to it.
+            let compressed = params.config.compress_format.is_some() || season_password.is_some();
+            if let Some(Ok(UploadResult {
+                compress_temp_dir: Some(dir),
+                ..
+            })) = &results[i]
+            {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            let mut retry_params = with_config(&params, |config| {
+                config.resume = !compressed;
+                config.allow_incomplete_nzb &= pass == retry_passes;
+            });
+            retry_params.exclusion_root = root.clone();
+            if !params.json_mode {
+                println!("\n── {label} (retry) ──");
+            }
+            results[i] = Some(
+                run_single_upload(
+                    &retry_params,
+                    std::slice::from_ref(entry),
+                    &label,
+                    Some(&cancel),
+                    season_password.as_deref(),
+                    keep_compress_temp,
+                    Some(broker.clone()),
+                )
+                .await,
+            );
+        }
+    }
+
+    for result in results.into_iter().flatten() {
+        match result {
+            Ok(result) => {
                 all_segments.extend(result.segments);
                 for g in result.groups {
                     if !all_groups.contains(&g) {
@@ -293,12 +442,8 @@ pub(super) async fn run_batch(
                     compress_temp_cleanup.0.push(dir);
                 }
             }
-            Ok(Err(e)) => {
-                eprintln!("upload error: {e:#}");
-                any_failures = true;
-            }
             Err(e) => {
-                eprintln!("upload task panicked: {e}");
+                eprintln!("upload error: {e:#}");
                 any_failures = true;
             }
         }
@@ -526,10 +671,22 @@ pub(super) async fn run_batch(
             if !config.dry_run && !config.par2_only {
                 run_all_hooks(config, &hook_env);
             }
+
+            for (entry, _) in &entries {
+                if let Err(e) = season_cleanup.cleanup(entry) {
+                    eprintln!("cleanup: {e:#}");
+                }
+            }
         } else if any_cancelled {
             eprintln!("interrupted — skipping season nzb output");
         } else if any_failures {
             eprintln!("error: season pack was not created due to earlier upload failures");
+            if reuse::ensure_supported(&params).is_ok() {
+                eprintln!(
+                    "To finish it without posting the completed episodes again, run the same \
+                     command with --reuse-nzb added."
+                );
+            }
         } else {
             eprintln!("error: season pack was not created (no valid segments were uploaded)");
         }

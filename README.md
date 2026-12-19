@@ -720,6 +720,29 @@ episode NZB with confirmed-missing articles, but it never permits a partial
 combined season NZB. POST failures and inconclusive checks also block the
 combined NZB in both the CLI and UpaPasta.
 
+If an episode still has missing or refused articles after its own retries,
+`--season` goes back to it once every episode has been tried, up to two more
+times. Only the missing articles are posted again, except with `--compress` or
+`--password`, where the whole episode is rebuilt and reposted.
+
+When an episode stays incomplete after that, no combined NZB is written. Run
+the same command again with `--reuse-nzb` to finish the pack later:
+
+```bash
+pesto --season --reuse-nzb ./Season01/
+```
+
+Episodes whose `.nzb` is in `--nzb-dir` (or next to the sources) are not posted
+again. The rest are posted, continuing from their `.pesto-state`. Then the
+season PAR2, NFO, hooks and combined NZB are produced as in a normal run. Each
+reused `.nzb` is compared with the local files first (names, sizes and
+modification time), and any mismatch stops the run before it posts. pesto does
+not ask the server whether reused articles still exist, so do not use this for
+an expired or removed season. `--reuse-nzb` does not work with `--compress`,
+`--password` or `--obfuscate=light`.
+
+With `--season`, `--out` names only the combined NZB.
+
 ### `--watch` — daemon mode
 
 ```bash
@@ -750,6 +773,10 @@ pesto --watch ./incoming/ --cleanup-to ./archive/
 ```
 
 Both flags work with any upload mode (`--watch`, `--each`, `--season`, or direct uploads).
+With `--season`, sources are cleaned up only after the combined NZB is written; if
+the pack fails, all of them stay in place. `--dry-run` and `--par2-only` never
+clean up.
+
 Use `--cleanup-to` for a non-destructive approach: sources remain accessible in the archive
 directory if you need to verify or re-post them. The `--cleanup` and `--cleanup-to` flags
 are mutually exclusive.
@@ -1349,6 +1376,7 @@ picked up automatically — no config change needed.
 | **Batch / watch** | | | |
 | `--each` | — | off | Post each top-level entry as its own release |
 | `--season` | — | off | Like `--each`, plus a consolidated season `.nzb` |
+| `--reuse-nzb` | — | off | With `--season`: take already-posted episodes from their `.nzb` instead of posting them again |
 | `--merge-season <DIR>` | — | — | Merge per-episode NZBs in DIR into season NZBs (offline) |
 | `--jobs <N>` | — | `1` | Parallel uploads for `--each`/`--season` (0 = CPU count) |
 | `--watch <DIR>` | — | — | Watch a directory and post new entries automatically |

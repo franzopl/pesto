@@ -12,6 +12,17 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+## [0.12.1] — 2026-12-19
+
+### Added
+- `--season` goes back to incomplete episodes at the end of the batch, up to two more times, before giving up on the combined NZB (#238).
+- `--season --reuse-nzb` finishes a season pack without posting completed episodes again: they are taken from their `.nzb` files, and only the missing episodes and the season PAR2 are posted (#238).
+
+### Fixed
+- `--season --out <FILE>` gave every episode the same `.nzb` and `.pesto-state` path, so one episode could delete another's saved progress and a failed season left a single episode's NZB under the pack's name. `--out` (and `output.nzb`) now applies only to the combined NZB; episodes get their own files.
+- `--cleanup` and `--cleanup-to` with `--season` removed each episode before the season PAR2 was computed, so the pack was written without it. Sources are now cleaned up only after the pack is written, and all are kept if it fails.
+- `--cleanup` and `--cleanup-to` no longer delete or move sources under `--dry-run` or `--par2-only`, where nothing was uploaded.
+
 ## [0.12.0] — 2026-11-30
 
 ### Added

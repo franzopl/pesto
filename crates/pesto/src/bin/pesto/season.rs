@@ -178,6 +178,7 @@ mod tests {
             renderer_opts: pesto::progress::RendererOptions::default(),
             ext_filter: Vec::new(),
             cleanup_mode: CleanupMode::Leave,
+            reuse_nzb: false,
         })
     }
 

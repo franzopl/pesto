@@ -32,6 +32,8 @@ pub(super) struct UploadParams {
     /// Lowercased extensions with any leading dot removed.
     pub(super) ext_filter: Vec<String>,
     pub(super) cleanup_mode: CleanupMode,
+    /// `--reuse-nzb`: take already-posted episodes from their `.nzb`.
+    pub(super) reuse_nzb: bool,
 }
 
 /// Result of one entry upload, including data needed by season orchestration.

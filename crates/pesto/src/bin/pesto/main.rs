@@ -14,6 +14,7 @@ mod command;
 mod hooks;
 mod merge;
 mod output;
+mod reuse;
 mod season;
 mod summary;
 mod upload;
