@@ -773,6 +773,10 @@ pesto --watch ./incoming/ --cleanup-to ./archive/
 ```
 
 Both flags work with any upload mode (`--watch`, `--each`, `--season`, or direct uploads).
+With `--season`, sources are cleaned up only after the combined NZB is written; if
+the pack fails, all of them stay in place. `--dry-run` and `--par2-only` never
+clean up.
+
 Use `--cleanup-to` for a non-destructive approach: sources remain accessible in the archive
 directory if you need to verify or re-post them. The `--cleanup` and `--cleanup-to` flags
 are mutually exclusive.

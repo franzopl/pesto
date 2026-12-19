@@ -123,7 +123,11 @@ pub(super) async fn run(tuning: pesto::memory::ThreadTuning) -> Result<()> {
     // redirected logs to a file with --log-file the panel can run safely.
     let logs_to_stderr = cli.verbose >= 1 && cli.log_file.is_none();
 
-    let cleanup_mode = cleanup_mode(&cli)?;
+    let mut cleanup_mode = cleanup_mode(&cli)?;
+    if config.dry_run || config.par2_only {
+        // Nothing is uploaded, so the sources are still the only copy.
+        cleanup_mode = CleanupMode::Leave;
+    }
 
     let params = Arc::new(UploadParams {
         config: Arc::clone(&config),

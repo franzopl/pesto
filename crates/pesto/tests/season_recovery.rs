@@ -386,3 +386,47 @@ fn season_retries_a_compressed_episode_in_full() {
     assert!(parts("Show.S01E02.zip") > 1);
     assert_eq!(parts("Show.S01E02.zip"), parts("Show.S01E01.zip"));
 }
+
+/// `--cleanup` used to delete each episode right after its upload, before the
+/// season PAR2 could read it.
+#[test]
+fn season_cleanup_waits_for_the_pack() {
+    let server = Server::start(Fault::Post, 0);
+    let season = Season::new();
+    let output = season.run(&server, &["--cleanup"]);
+    let log = stderr(&output);
+    assert!(output.status.success(), "{log}");
+    season.assert_pack_complete(&log);
+    assert_eq!(std::fs::read_dir(&season.source).unwrap().count(), 0);
+}
+
+#[test]
+fn season_cleanup_keeps_every_source_when_the_pack_fails() {
+    let server = Server::start(Fault::Post, usize::MAX);
+    let season = Season::new();
+    let output = season.run(&server, &["--cleanup"]);
+    assert!(!output.status.success(), "{}", stderr(&output));
+    assert_eq!(std::fs::read_dir(&season.source).unwrap().count(), 3);
+
+    server.heal();
+    let output = season.run(&server, &["--cleanup", "--reuse-nzb"]);
+    let log = stderr(&output);
+    assert!(output.status.success(), "{log}");
+    season.assert_pack_complete(&log);
+    assert_eq!(std::fs::read_dir(&season.source).unwrap().count(), 0);
+}
+
+#[test]
+fn cleanup_never_touches_sources_when_nothing_is_posted() {
+    let server = Server::start(Fault::Post, 0);
+    for mode in ["--dry-run", "--par2-only"] {
+        let season = Season::new();
+        let output = season.run(&server, &["--cleanup", mode]);
+        assert!(output.status.success(), "{mode}: {}", stderr(&output));
+        for episode in 1..=3 {
+            let path = season.source.join(format!("Show.S01E0{episode}.mkv"));
+            assert!(exists(&path), "{mode} deleted {}", path.display());
+        }
+    }
+    assert!(server.take_accepted().is_empty());
+}

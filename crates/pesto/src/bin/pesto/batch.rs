@@ -11,6 +11,7 @@ use pesto::nzb::NzbMeta;
 use pesto::poster::PostedSegment;
 use tracing::info;
 
+use super::cleanup::CleanupMode;
 use super::output::expand_tilde;
 use super::reuse;
 use super::season::post_season_par2_volumes;
@@ -227,6 +228,18 @@ pub(super) async fn run_batch(
     let is_season = season_nzb.is_some();
     let params = force_season_group(params, is_season);
     let mut params = separate_episode_outputs(params, is_season);
+
+    // The season PAR2 and NFO read the sources after every episode has
+    // posted, and an incomplete pack needs them to be finished later. Clean
+    // up once the pack is written instead of after each episode.
+    let season_cleanup = if is_season {
+        let mut deferred = (*params).clone();
+        let mode = std::mem::replace(&mut deferred.cleanup_mode, CleanupMode::Leave);
+        params = Arc::new(deferred);
+        mode
+    } else {
+        CleanupMode::Leave
+    };
 
     // Decided for every episode up front: a mismatch must stop the run before
     // anything is posted.
@@ -657,6 +670,12 @@ pub(super) async fn run_batch(
             // Skip hooks for --dry-run / --par2-only: no real upload happened.
             if !config.dry_run && !config.par2_only {
                 run_all_hooks(config, &hook_env);
+            }
+
+            for (entry, _) in &entries {
+                if let Err(e) = season_cleanup.cleanup(entry) {
+                    eprintln!("cleanup: {e:#}");
+                }
             }
         } else if any_cancelled {
             eprintln!("interrupted — skipping season nzb output");
