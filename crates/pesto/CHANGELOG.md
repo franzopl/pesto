@@ -12,6 +12,8 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+## [0.12.1] — 2026-12-19
+
 ### Added
 - `--season` goes back to incomplete episodes at the end of the batch, up to two more times, before giving up on the combined NZB (#238).
 - `--season --reuse-nzb` finishes a season pack without posting completed episodes again: they are taken from their `.nzb` files, and only the missing episodes and the season PAR2 are posted (#238).
