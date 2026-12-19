@@ -20,6 +20,7 @@ fn test_upload_params(groups: Vec<String>) -> Arc<UploadParams> {
         renderer_opts: pesto::progress::RendererOptions::default(),
         ext_filter: Vec::new(),
         cleanup_mode: CleanupMode::Leave,
+        reuse_nzb: false,
     })
 }
 

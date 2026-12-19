@@ -500,6 +500,15 @@ pub(super) struct Cli {
     #[arg(long)]
     pub(super) season: bool,
 
+    /// With --season: build the pack without posting finished episodes again.
+    /// An episode whose .nzb from an earlier run matches the local files is
+    /// taken from that .nzb; the others are posted, continuing from their
+    /// saved progress (implies --resume). Then the season-wide PAR2 set is
+    /// posted as usual. Not available with --compress, --password or
+    /// --obfuscate=light.
+    #[arg(long, requires = "season", conflicts_with = "watch")]
+    pub(super) reuse_nzb: bool,
+
     /// Number of independent uploads to run in parallel when --each or
     /// --season is active. Default 1 (sequential). 0 means one per logical CPU.
     #[arg(long, value_name = "N", default_value = "1")]

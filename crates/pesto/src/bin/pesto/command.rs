@@ -140,6 +140,7 @@ pub(super) async fn run(tuning: pesto::memory::ThreadTuning) -> Result<()> {
         },
         ext_filter: config.ext.clone(),
         cleanup_mode,
+        reuse_nzb: cli.reuse_nzb,
     });
 
     dispatch_upload(&cli, params, session_log.as_deref()).await
