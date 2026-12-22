@@ -7,6 +7,8 @@ pub(super) enum ItemResolution {
     Found(WorkItem),
     Missing(WorkItem),
     Unreachable(WorkItem),
+    /// Not checked: its NZB had already passed `stop_missing_pct`.
+    Skipped(WorkItem),
 }
 
 /// One segment still needing to be checked.
@@ -22,6 +24,9 @@ pub(super) struct WorkItem {
     /// denial into [`super::UnreachableSegment`] — only an item nobody ever
     /// managed to get a real answer for should end up there.
     pub(super) confirmed_missing: bool,
+    /// Dropped unchecked by the per-NZB early stop. A missing verdict from an
+    /// earlier tier still wins over this.
+    pub(super) skipped: bool,
 }
 
 pub(super) struct CheckPlan {
@@ -44,6 +49,7 @@ pub(super) fn build(queues: &[DownloadQueue]) -> CheckPlan {
                     part: seg.part,
                     message_id: seg.message_id.clone(),
                     confirmed_missing: false,
+                    skipped: false,
                 });
             }
         }

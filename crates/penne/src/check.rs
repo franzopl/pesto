@@ -33,7 +33,8 @@
 //!
 //! Module map: `model` holds configuration, progress and outcome types,
 //! `plan` turns a queue into work items, `execution` drains server tiers with
-//! workers and retries, and `reporting` streams per-NZB outcomes.
+//! workers and retries, `stop` tracks the per-NZB missing allowance, and
+//! `reporting` streams per-NZB outcomes.
 
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -49,6 +50,7 @@ mod execution;
 mod model;
 mod plan;
 mod reporting;
+mod stop;
 
 use execution::drain_one_tier;
 pub use model::{
@@ -57,6 +59,7 @@ pub use model::{
     DEFAULT_STAT_PIPELINE_DEPTH,
 };
 use plan::ItemResolution;
+use stop::StopTracker;
 
 /// Check every segment in `queue` against `tiers`, tried in priority order;
 /// within each tier, every member server's own `connections` workers run
@@ -101,6 +104,7 @@ pub async fn check_nzbs(
         mut pending,
     } = plan::build(queues);
     let stop = Arc::new(AtomicBool::new(false));
+    let nzb_stop = Arc::new(StopTracker::new(queues, config.stop_missing_pct));
 
     let (item_tx, item_rx) = tokio::sync::mpsc::unbounded_channel::<ItemResolution>();
     let item_tx_opt = if outcome_tx.is_some() {
@@ -135,6 +139,7 @@ pub async fn check_nzbs(
             &progress,
             is_last_tier,
             stop.clone(),
+            nzb_stop.clone(),
             item_tx_opt.clone(),
         )
         .await;

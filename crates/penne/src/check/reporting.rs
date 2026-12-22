@@ -31,6 +31,7 @@ pub(super) fn spawn_tracker(
             let mut present = vec![HashMap::<String, u32>::new(); qs.len()];
             let mut missing = vec![Vec::<MissingSegment>::new(); qs.len()];
             let mut unreachable = vec![Vec::<UnreachableSegment>::new(); qs.len()];
+            let mut skipped = vec![0u32; qs.len()];
             let mut sent = vec![false; qs.len()];
 
             while let Some(res) = item_rx.recv().await {
@@ -38,6 +39,7 @@ pub(super) fn spawn_tracker(
                     ItemResolution::Found(item) => item.queue_idx,
                     ItemResolution::Missing(item) => item.queue_idx,
                     ItemResolution::Unreachable(item) => item.queue_idx,
+                    ItemResolution::Skipped(item) => item.queue_idx,
                 };
 
                 match res {
@@ -58,6 +60,7 @@ pub(super) fn spawn_tracker(
                             message_id: item.message_id,
                         });
                     }
+                    ItemResolution::Skipped(_) => skipped[q_idx] += 1,
                 }
 
                 resolved[q_idx] += 1;
@@ -84,8 +87,8 @@ pub(super) fn spawn_tracker(
                         elapsed: start_time.elapsed(),
                         total_checked: total_items,
                         total_present,
-                        stopped_early: false,
-                        skipped: 0,
+                        stopped_early: skipped[q_idx] > 0,
+                        skipped: skipped[q_idx],
                     };
 
                     let _ = out_tx.send((q_idx, outcome));
@@ -122,7 +125,7 @@ pub(super) fn spawn_tracker(
                             total_checked: total_items,
                             total_present: present[q_idx].values().sum(),
                             stopped_early: true,
-                            skipped: total_items - resolved[q_idx],
+                            skipped: skipped[q_idx] + total_items - resolved[q_idx],
                         },
                     ));
                 }
@@ -169,7 +172,7 @@ pub(super) fn build_outcomes(inputs: OutcomeInputs<'_>) -> Vec<CheckOutcome> {
                 part: item.part,
                 message_id: item.message_id,
             });
-        } else if stopped_early {
+        } else if item.skipped || stopped_early {
             skipped_per_q[item.queue_idx] += 1;
         } else {
             unreachable_per_q[item.queue_idx].push(UnreachableSegment {
@@ -208,7 +211,7 @@ pub(super) fn build_outcomes(inputs: OutcomeInputs<'_>) -> Vec<CheckOutcome> {
             elapsed: start.elapsed(),
             total_checked: total_items,
             total_present,
-            stopped_early: stopped_early && skipped_per_q[q_idx] > 0,
+            stopped_early: skipped_per_q[q_idx] > 0,
             skipped: skipped_per_q[q_idx],
         });
     }

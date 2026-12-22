@@ -217,7 +217,8 @@ pub(super) enum Command {
 Use --method stat for the cheapest index check, head for header storage, or \
 body to verify a full article transfer. --fail-fast returns as soon as an \
 article is confirmed missing after failover, so it does not produce a full \
-availability percentage.\n\n\
+availability percentage. --stop-missing-pct 10 gives up on each NZB separately \
+once over 10% of it is missing, and keeps checking the others.\n\n\
 EXIT STATUS:\n  0  All checked articles are present\n  1  At least one article is confirmed missing\n  2  Fatal error (configuration, input, or I/O)\n  3  Inconclusive: an article could not be checked"
     )]
     /// Check article availability across one or more `.nzb` files without
@@ -249,6 +250,13 @@ EXIT STATUS:\n  0  All checked articles are present\n  1  At least one article i
         /// verdict matters, not a complete availability percentage.
         #[arg(long)]
         fail_fast: bool,
+        /// Give up on an NZB once more than this percentage of its content
+        /// segments (PAR2 excluded) is confirmed missing; its remaining
+        /// segments are reported as skipped. Applies to each NZB, and with
+        /// --independent-servers to each server, on its own: the others are
+        /// still checked in full.
+        #[arg(long, value_name = "PCT", value_parser = parse_missing_pct, conflicts_with = "fail_fast")]
+        stop_missing_pct: Option<f64>,
         /// Machine-readable JSON output.
         #[arg(long)]
         json: bool,
@@ -275,4 +283,11 @@ EXIT STATUS:\n  0  All checked articles are present\n  1  At least one article i
         #[arg(long = "server")]
         server: Vec<String>,
     },
+}
+
+fn parse_missing_pct(value: &str) -> Result<f64, String> {
+    match value.parse::<f64>() {
+        Ok(pct) if (0.0..100.0).contains(&pct) => Ok(pct),
+        _ => Err("must be a number from 0 up to (not including) 100".to_string()),
+    }
 }
