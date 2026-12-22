@@ -70,6 +70,10 @@ pub struct CheckConfig {
     /// A server failover pass still completes first, so a miss on a primary
     /// alone never produces a false failure.
     pub fail_fast: bool,
+    /// Give up on an NZB once more than this percentage of its content
+    /// segments (PAR2 excluded) is confirmed missing on every tier. Only that
+    /// NZB's remaining segments are skipped; the others carry on.
+    pub stop_missing_pct: Option<f64>,
 }
 
 impl Default for CheckConfig {
@@ -79,6 +83,7 @@ impl Default for CheckConfig {
             pipeline_depth: DEFAULT_STAT_PIPELINE_DEPTH,
             retries: 3,
             fail_fast: false,
+            stop_missing_pct: None,
         }
     }
 }
@@ -185,16 +190,16 @@ pub struct CheckOutcome {
     /// construction).
     pub elapsed: Duration,
     /// Total number of articles requested (segments in the queue), including
-    /// any that a fail-fast run deliberately skipped.
+    /// any that an early stop deliberately skipped.
     pub total_checked: u32,
     /// Articles confirmed present on at least one configured server.
     pub total_present: u32,
-    /// `true` when `CheckConfig::fail_fast` stopped the run after a
-    /// confirmed absence. Counts and per-file results then cover only the
+    /// `true` when `CheckConfig::fail_fast` or
+    /// `CheckConfig::stop_missing_pct` left segments unchecked. Counts and per-file results then cover only the
     /// work completed before stopping.
     pub stopped_early: bool,
-    /// Segments deliberately not checked because `fail_fast` stopped the
-    /// scheduler. They are neither missing nor unreachable.
+    /// Segments deliberately not checked because `fail_fast` or
+    /// `stop_missing_pct` stopped the scheduler. They are neither missing nor unreachable.
     pub skipped: u32,
 }
 

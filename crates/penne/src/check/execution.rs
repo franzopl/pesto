@@ -8,6 +8,7 @@ use pesto::config::ServerEntry;
 use tokio::task::JoinSet;
 
 use super::plan::{ItemResolution, WorkItem};
+use super::stop::StopTracker;
 use super::{CheckConfig, CheckMethod, CheckProgress, CheckProgressSender};
 use crate::client::DownloadClient;
 use crate::config::ServerTier;
@@ -15,6 +16,42 @@ use crate::config::ServerTier;
 fn emit(progress: &Option<CheckProgressSender>, present: bool) {
     if let Some(tx) = progress {
         let _ = tx.send(CheckProgress { present });
+    }
+}
+
+/// Mark `item` as deliberately unchecked and report it, so the NZB still
+/// resolves (and its result line still streams) without waiting for the run.
+/// A miss confirmed by an earlier tier stays a miss.
+fn skip(
+    mut item: WorkItem,
+    item_tx: &Option<tokio::sync::mpsc::UnboundedSender<ItemResolution>>,
+) -> WorkItem {
+    item.skipped = true;
+    if let Some(tx) = item_tx {
+        let _ = tx.send(if item.confirmed_missing {
+            ItemResolution::Missing(item.clone())
+        } else {
+            ItemResolution::Skipped(item.clone())
+        });
+    }
+    item
+}
+
+/// Discard queued segments of NZBs already past their missing allowance, up
+/// to the first one that still needs checking.
+fn drop_stopped(
+    queue: &mut VecDeque<WorkItem>,
+    nzb_stop: &StopTracker,
+    item_tx: &Option<tokio::sync::mpsc::UnboundedSender<ItemResolution>>,
+    leftover: &mut Vec<WorkItem>,
+) {
+    while queue
+        .front()
+        .is_some_and(|item| nzb_stop.is_stopped(item.queue_idx))
+    {
+        if let Some(item) = queue.pop_front() {
+            leftover.push(skip(item, item_tx));
+        }
     }
 }
 
@@ -45,6 +82,7 @@ fn emit(progress: &Option<CheckProgressSender>, present: bool) {
 /// single-tier setup (the common case) every pass is the last pass, so
 /// this is the difference between a release with many missing articles
 /// updating the bar throughout the check or not moving until the very end.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn drain_one_tier(
     tier: &ServerTier,
     pending: Vec<WorkItem>,
@@ -52,6 +90,7 @@ pub(super) async fn drain_one_tier(
     progress: &Option<CheckProgressSender>,
     is_last_tier: bool,
     stop: Arc<AtomicBool>,
+    nzb_stop: Arc<StopTracker>,
     item_tx: Option<tokio::sync::mpsc::UnboundedSender<ItemResolution>>,
 ) -> (Vec<WorkItem>, Vec<WorkItem>, u64) {
     let queue = Arc::new(Mutex::new(VecDeque::from(pending)));
@@ -82,6 +121,7 @@ pub(super) async fn drain_one_tier(
                 is_last_tier,
                 config.fail_fast,
                 stop.clone(),
+                nzb_stop.clone(),
                 worker_count,
                 breaker.clone(),
                 item_tx.clone(),
@@ -108,6 +148,10 @@ pub(super) async fn drain_one_tier(
     while let Some(item) = q.pop_front() {
         if stop.load(Ordering::Relaxed) {
             leftover.push(item);
+            continue;
+        }
+        if nzb_stop.is_stopped(item.queue_idx) {
+            leftover.push(skip(item, &item_tx));
             continue;
         }
         if is_last_tier {
@@ -161,6 +205,7 @@ async fn worker_loop(
     is_last_server: bool,
     fail_fast: bool,
     stop: Arc<AtomicBool>,
+    nzb_stop: Arc<StopTracker>,
     worker_count: usize,
     breaker: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     item_tx: Option<tokio::sync::mpsc::UnboundedSender<ItemResolution>>,
@@ -176,6 +221,7 @@ async fn worker_loop(
                 is_last_server,
                 fail_fast,
                 stop,
+                nzb_stop,
                 worker_count,
                 breaker,
                 item_tx,
@@ -192,6 +238,7 @@ async fn worker_loop(
                 is_last_server,
                 fail_fast,
                 stop,
+                nzb_stop,
                 breaker,
                 item_tx,
             )
@@ -210,6 +257,7 @@ async fn stat_worker_loop(
     is_last_server: bool,
     fail_fast: bool,
     stop: Arc<AtomicBool>,
+    nzb_stop: Arc<StopTracker>,
     worker_count: usize,
     breaker: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     item_tx: Option<tokio::sync::mpsc::UnboundedSender<ItemResolution>>,
@@ -226,12 +274,22 @@ async fn stat_worker_loop(
         if breaker.load(std::sync::atomic::Ordering::Relaxed) >= 5 {
             break;
         }
-        let batch: Vec<WorkItem> = {
+        let mut batch: Vec<WorkItem> = Vec::new();
+        {
             let mut q = queue.lock().expect("queue mutex poisoned");
+            drop_stopped(&mut q, &nzb_stop, &item_tx, &mut leftover);
             let fair_share = q.len().div_ceil(worker_count.max(1));
-            let n = pipeline_depth.min(q.len()).min(fair_share);
-            q.drain(..n).collect()
-        };
+            loop {
+                // Later tiers see leftovers of several NZBs interleaved.
+                drop_stopped(&mut q, &nzb_stop, &item_tx, &mut leftover);
+                let Some(next) = q.front() else { break };
+                let depth = nzb_stop.depth(next.queue_idx, pipeline_depth);
+                if batch.len() >= depth.min(fair_share) {
+                    break;
+                }
+                batch.extend(q.pop_front());
+            }
+        }
         if batch.is_empty() {
             break;
         }
@@ -241,6 +299,7 @@ async fn stat_worker_loop(
                 breaker.store(0, std::sync::atomic::Ordering::Relaxed);
                 for (mut item, present) in batch.into_iter().zip(results) {
                     if present {
+                        nzb_stop.record(&item, true);
                         emit(&progress, true);
                         if let Some(tx) = &item_tx {
                             let _ = tx.send(ItemResolution::Found(item.clone()));
@@ -252,6 +311,7 @@ async fn stat_worker_loop(
                         // failure (see `WorkItem::confirmed_missing`).
                         item.confirmed_missing = true;
                         if is_last_server {
+                            nzb_stop.record(&item, false);
                             emit(&progress, false);
                             if let Some(tx) = &item_tx {
                                 let _ = tx.send(ItemResolution::Missing(item.clone()));
@@ -314,6 +374,7 @@ async fn single_item_worker_loop(
     is_last_server: bool,
     fail_fast: bool,
     stop: Arc<AtomicBool>,
+    nzb_stop: Arc<StopTracker>,
     breaker: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     item_tx: Option<tokio::sync::mpsc::UnboundedSender<ItemResolution>>,
 ) -> (Vec<WorkItem>, Vec<WorkItem>, u64) {
@@ -331,6 +392,7 @@ async fn single_item_worker_loop(
         }
         let item = {
             let mut q = queue.lock().expect("queue mutex poisoned");
+            drop_stopped(&mut q, &nzb_stop, &item_tx, &mut leftover);
             q.pop_front()
         };
         let Some(mut item) = item else { break };
@@ -348,6 +410,7 @@ async fn single_item_worker_loop(
         match present {
             Ok(true) => {
                 breaker.store(0, std::sync::atomic::Ordering::Relaxed);
+                nzb_stop.record(&item, true);
                 emit(&progress, true);
                 if let Some(tx) = &item_tx {
                     let _ = tx.send(ItemResolution::Found(item.clone()));
@@ -360,6 +423,7 @@ async fn single_item_worker_loop(
                 breaker.store(0, std::sync::atomic::Ordering::Relaxed);
                 item.confirmed_missing = true;
                 if is_last_server {
+                    nzb_stop.record(&item, false);
                     emit(&progress, false);
                     if let Some(tx) = &item_tx {
                         let _ = tx.send(ItemResolution::Missing(item.clone()));

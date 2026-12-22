@@ -610,6 +610,27 @@ nor “unreachable”, and `complete`/`conclusive` are both `false`. Use the
 default mode when you need a percentage, a complete missing list, or a
 provider comparison with `--independent-servers`.
 
+#### `--stop-missing-pct`: give up on each dead release separately
+
+`--fail-fast` ends the **whole run** on the first miss, so later `.nzb`s may
+not be checked at all. When checking a batch against a known tolerance, use a
+percentage instead:
+
+```bash
+penne check *.nzb --json --independent-servers --stop-missing-pct 10
+```
+
+Once more than 10% of an NZB's content segments (PAR2 excluded) is confirmed
+missing, its remaining segments are reported as `skipped` and the check moves
+on; every other NZB, and every other server with `--independent-servers`, is
+still checked in full. The segments found missing are a lower bound, so
+`100 - missing%` is an upper bound on availability, never an estimate of it.
+
+Some servers answer a miss far more slowly than a hit. With this option,
+`STAT` starts with 8 requests per connection on each NZB and only uses the full
+`--pipeline-depth` once the NZB looks healthy, which costs healthy releases
+about one extra round trip.
+
 Flags:
 
 | Flag | Default | Meaning |
@@ -618,6 +639,7 @@ Flags:
 | `--sample <N>` | off (check every segment) | Check only `N` segment(s) per file, spread evenly — same semantics as `download --stat`'s `--sample`. |
 | `--pipeline-depth <N>` | `128` | How many `STAT` commands are pipelined per connection per round trip. Only affects `--method stat`; ignored for `head`/`body`, which don't pipeline (see `--stat` above for why). |
 | `--fail-fast` | off | Stop scheduling work after the first article confirmed missing on every applicable server. Requests already pipelined are completed cleanly, and remaining articles are reported as skipped; use this when only a pass/fail verdict matters. |
+| `--stop-missing-pct <PCT>` | off | Give up on an NZB once more than `PCT` percent of its content segments is confirmed missing, without affecting the others. Not combinable with `--fail-fast`. |
 | `--json` | off | Emit one JSON object per line (NDJSON) instead of the human-readable summary — see schema below. |
 | `-q`, `--quiet` | off | Suppress the live progress bar and per-segment `missing`/`unreachable` lines; only the final summary (or, with `--json`, the JSON lines themselves) is printed. |
 | `--server <NAME>` | every configured server | Use only the named `[[servers]]` entry (repeatable) — same as `download`'s `--server`. |
@@ -699,15 +721,16 @@ given:
 | `declared_retention_days` | That server's `retention_days` from the config. Only present with `--independent-servers`, and only when the entry declares it. |
 | `complete` | `true` only if every segment was confirmed present — `false` for both confirmed-missing and merely-unreachable segments. |
 | `conclusive` | `true` if every segment got a definitive present/absent answer from some server. **Check this before trusting `missing`/`missing_pct` as a final verdict** — if `false`, at least one segment's fate is unknown, and `missing` alone isn't enough to declare the release dead. |
-| `stopped_early` | `true` when `--fail-fast` stopped after a confirmed missing article. A result with this field set is intentionally partial. |
-| `total_articles` | Total segments listed in the `.nzb`, including any reported as `skipped` by a fail-fast run. |
+| `stopped_early` | `true` when `--fail-fast` or `--stop-missing-pct` left articles unchecked. A result with this field set is intentionally partial. |
+| `total_articles` | Total segments listed in the `.nzb`, including any reported as `skipped` by an early stop. |
 | `present` | Segments confirmed present on at least one server. |
 | `missing` / `missing_pct` | Segments at least one server definitively denied (`430`/`423`/`420`) and none confirmed present — the only case that should be treated as confirmed data loss (or, with a `declared_retention_days` shorter than the post's age, as having aged out). |
 | `unreachable` / `unreachable_pct` | Segments no tried server ever gave a real answer for (connection failure, exhausted retries) — deliberately kept separate from `missing` so a transient network hiccup is never read as confirmed absence. |
-| `skipped` | Segments not checked because `--fail-fast` had already found a confirmed missing article. They are neither missing nor unreachable. |
+| `skipped` | Segments not checked because `--fail-fast` or `--stop-missing-pct` had already stopped the check. They are neither missing nor unreachable. |
 | `files` | Per-file breakdown, `.nzb` order: `name`, `total_segments`, `present_segments`. |
 | `missing_articles` | `{ file_name, part, message_id }` for each confirmed-missing segment. |
 | `unreachable_articles` | Same shape, for unreachable segments. |
+| `stop_missing_pct` | The `--stop-missing-pct` value. Only present when the option was used. |
 | `sample_size` | Only present when `--sample <N>` was used — flags the result as partial coverage, not a full check. |
 | `bytes_used` | Bytes actually sent/received over the wire to perform the check (e.g. every `STAT` command and response). |
 | `elapsed_secs` | Wall-clock duration of the check (not including `.nzb` parsing). |

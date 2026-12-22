@@ -7,6 +7,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-22
+
+### Added
+- `penne check --stop-missing-pct PCT` gives up on an NZB once more than `PCT` percent of its content segments (PAR2 excluded) is confirmed missing. Unlike `--fail-fast`, which ends the whole run on the first miss, each NZB (and each server with `--independent-servers`) has its own allowance and the others are still checked in full. The rest of a stopped NZB is reported as `skipped`, with `stopped_early` and `stop_missing_pct` in the JSON line. While the option is on, `STAT` pipelining starts shallow on each NZB and stays shallow while segments are missing, so slow misses do not pile up in flight.
+
 ## [0.8.1] — 2026-11-30
 
 ### Fixed

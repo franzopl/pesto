@@ -39,6 +39,7 @@ pub(super) async fn run(
     sample: Option<usize>,
     pipeline_depth: usize,
     fail_fast: bool,
+    stop_missing_pct: Option<f64>,
     json: bool,
     quiet: bool,
     config_path: Option<PathBuf>,
@@ -68,6 +69,7 @@ pub(super) async fn run(
         pipeline_depth,
         retries: config.retries,
         fail_fast,
+        stop_missing_pct,
     };
 
     let flat_servers: Vec<penne::config::ServerTier> = config
@@ -231,6 +233,9 @@ pub(super) async fn run(
                 if let Some(n) = sample {
                     obj.insert("sample_size".to_string(), serde_json::Value::from(n));
                 }
+                if let Some(pct) = stop_missing_pct {
+                    obj.insert("stop_missing_pct".to_string(), serde_json::Value::from(pct));
+                }
                 println!("{}", serde_json::to_string(&json_val).unwrap());
             }
         } else {
@@ -364,6 +369,12 @@ pub(super) async fn run(
                     if let Some(seg) = outcome.missing.first() {
                         println!("  first missing:    {} part {}", seg.file_name, seg.part);
                     }
+                }
+                if stop_missing_pct.is_some() && outcome.stopped_early {
+                    println!(
+                        "  stopped early:    too many missing, {} segment(s) not checked",
+                        outcome.skipped
+                    );
                 }
                 println!(
                     "  files complete:   {}/{}",
