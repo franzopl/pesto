@@ -111,7 +111,9 @@ password = "your_password"
 # picks between cross-posting a+b, or posting to c alone, each run.
 groups = ["alt.binaries.test"]
 
-# article_size — target size of each posted segment, in bytes. Default: 768000.
+# article_size — target size of each posted segment before yEnc encoding, in
+# bytes or as a string with a unit (powers of 1024), e.g. "750K" or "3 MiB".
+# Servers set their own maximum, so test a larger size first. Default: 768000.
 # article_size = 768000
 
 # line_length — yEnc encoded line length, in characters. Default: 128.

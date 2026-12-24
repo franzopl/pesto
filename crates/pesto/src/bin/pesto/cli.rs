@@ -113,9 +113,10 @@ pub(super) struct Cli {
     #[arg(short = 'g', long, value_name = "GROUP", value_delimiter = ',')]
     groups: Vec<String>,
 
-    /// Target size of each article body, in bytes
+    /// Target size of each article body before yEnc encoding, in bytes or
+    /// with a unit, e.g. 750K or 3M (powers of 1024)
     /// [config: posting.article_size, default 768000].
-    #[arg(long, value_name = "BYTES")]
+    #[arg(long, value_name = "SIZE", value_parser = pesto::config::parse_article_size)]
     article_size: Option<usize>,
 
     /// yEnc line length, in encoded characters

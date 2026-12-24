@@ -612,6 +612,48 @@ impl std::str::FromStr for Par2SliceSize {
     }
 }
 
+/// Parse an article size: plain bytes (`768000`) or a size with a unit
+/// (`750K`, `3M`, `3 MiB`). Units are powers of 1024, as in every other size
+/// option, so `3MB` is 3145728 bytes.
+pub fn parse_article_size(s: &str) -> Result<usize> {
+    let s = s.trim();
+    let invalid = || {
+        format!(
+            "invalid article size `{s}`; use bytes or a unit, e.g. 768000, 750K, 3M or \"3 MiB\""
+        )
+    };
+    // `parse_upload_rate` also takes `/s` and `ps`, which mean nothing here.
+    let lower = s.to_ascii_lowercase();
+    if lower.ends_with("/s") || lower.ends_with("ps") {
+        bail!(invalid());
+    }
+    match parse_upload_rate(s).with_context(invalid)? {
+        0 => bail!("article size must be positive"),
+        bytes => usize::try_from(bytes).with_context(invalid),
+    }
+}
+
+/// Deserialize `posting.article_size` from an integer or a string accepted by
+/// [`parse_article_size`].
+pub(super) fn deserialize_article_size<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(serde::Deserialize)]
+    #[serde(untagged, expecting = "expected a size such as 768000 or \"3 MiB\"")]
+    enum Raw {
+        Bytes(u64),
+        Text(String),
+    }
+    let text = match serde::Deserialize::deserialize(deserializer)? {
+        Raw::Bytes(bytes) => bytes.to_string(),
+        Raw::Text(text) => text,
+    };
+    parse_article_size(&text)
+        .map(Some)
+        .map_err(|e| serde::de::Error::custom(format!("{e:#}")))
+}
+
 /// Parse a human-readable upload rate string into bytes per second.
 pub fn parse_upload_rate(s: &str) -> Result<u64> {
     let s = s.trim();

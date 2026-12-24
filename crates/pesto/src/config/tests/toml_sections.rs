@@ -179,6 +179,43 @@ fn par2_slice_size_parses_names_and_sizes() {
 }
 
 #[test]
+fn article_size_parses_bytes_and_units() {
+    for (text, bytes) in [
+        ("768000", 768_000),
+        ("750K", 768_000),
+        ("3M", 3 * 1024 * 1024),
+        ("3mb", 3 * 1024 * 1024),
+        (" 3 MiB ", 3 * 1024 * 1024),
+        ("1.5M", 1_572_864),
+    ] {
+        assert_eq!(parse_article_size(text).unwrap(), bytes, "{text}");
+    }
+    for bad in ["", "0", "0.1", "-1", "big", "3X", "3M/s", "3Mbps"] {
+        assert!(parse_article_size(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn toml_article_size_accepts_an_integer_or_a_string() {
+    let parse = |value: &str| {
+        toml::from_str::<FileConfig>(&format!("[posting]\narticle_size = {value}\n"))
+            .map(|file| file.posting.article_size)
+    };
+    assert_eq!(parse("3000000").unwrap(), Some(3_000_000));
+    assert_eq!(parse("\"3 MiB\"").unwrap(), Some(3 * 1024 * 1024));
+    assert_eq!(
+        toml::from_str::<FileConfig>("[posting]\n")
+            .unwrap()
+            .posting
+            .article_size,
+        None
+    );
+    for bad in ["0", "-1", "1.5", "\"big\"", "true"] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn par2_effort_must_be_positive() {
     for effort in ["0.0", "-1.0", "nan", "inf"] {
         let file: FileConfig = toml::from_str(&format!(
