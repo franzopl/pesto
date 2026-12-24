@@ -1316,7 +1316,7 @@ picked up automatically — no config change needed.
 | **Posting** | | | |
 | `--from <ADDRESS>` | `posting.from` | random | `From` header (omit = random per run) |
 | `--groups <G,...>` | `posting.groups` | — | Newsgroups, comma-separated |
-| `--article-size <BYTES>` | `posting.article_size` | `768000` | Target segment size in bytes |
+| `--article-size <SIZE>` | `posting.article_size` | `768000` | Target segment size before yEnc encoding, in bytes or with a unit such as `750K` or `3M` (powers of 1024). Servers set their own maximum, so test a larger size with yours first |
 | `--line-length <CHARS>` | `posting.line_length` | `128` | yEnc encoded line length |
 | `--retries <N>` | `posting.retries` | `3` | Post attempts per segment |
 | `--obfuscate[=MODE]` | `posting.obfuscate` | `none` | `none`, `light`, `full-shared`, `full`; `header-fragmented` is a compatibility alias; bare flag = `full` (`article` hidden/experimental, `paranoid` alias accepted) |

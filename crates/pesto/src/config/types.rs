@@ -213,6 +213,8 @@ pub struct AuthSection {
 pub struct PostingSection {
     pub from: Option<String>,
     pub groups: Option<Vec<String>>,
+    /// Bytes, or a string with a unit such as `"3 MiB"`.
+    #[serde(default, deserialize_with = "super::parse::deserialize_article_size")]
     pub article_size: Option<usize>,
     /// yEnc line length, in encoded characters.
     pub line_length: Option<usize>,

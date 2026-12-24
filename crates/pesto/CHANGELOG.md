@@ -12,6 +12,14 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+## [0.12.2] — 2026-12-24
+
+### Added
+- `--article-size` and `posting.article_size` accept units, such as `750K`, `3M` or `"3 MiB"`, as well as plain bytes. Units are powers of 1024, as in `--slice-size`. The default is still 768000 bytes.
+
+### Changed
+- An article size of 0 is now rejected with an error.
+
 ## [0.12.1] — 2026-12-19
 
 ### Added
