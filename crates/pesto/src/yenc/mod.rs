@@ -161,72 +161,6 @@ pub fn crc32_combine(crc1: u32, crc2: u32, len2: u64) -> u32 {
     crc1 ^ crc2
 }
 
-#[cfg(test)]
-mod crc32_combine_tests {
-    use super::*;
-
-    #[test]
-    fn combining_with_a_zero_length_second_part_is_identity() {
-        let a = b"hello world";
-        assert_eq!(crc32_combine(crc32(a), crc32(b""), 0), crc32(a));
-    }
-
-    #[test]
-    fn combines_two_short_strings() {
-        let a = b"hello ";
-        let b = b"world!";
-        let combined: Vec<u8> = a.iter().chain(b.iter()).copied().collect();
-        assert_eq!(
-            crc32_combine(crc32(a), crc32(b), b.len() as u64),
-            crc32(&combined)
-        );
-    }
-
-    #[test]
-    fn combines_empty_first_part() {
-        let b = b"world!";
-        assert_eq!(
-            crc32_combine(crc32(b""), crc32(b), b.len() as u64),
-            crc32(b)
-        );
-    }
-
-    #[test]
-    fn combines_across_many_length_pairs() {
-        // Exercise a broad range of lengths on both sides, including
-        // lengths that aren't powers of two, to catch an off-by-one in the
-        // exponentiation-by-squaring bit-consumption loop.
-        let lengths = [0usize, 1, 2, 3, 7, 8, 9, 63, 64, 65, 255, 256, 257, 1000];
-        for &la in &lengths {
-            for &lb in &lengths {
-                let a: Vec<u8> = (0..la).map(|i| (i * 7 + 3) as u8).collect();
-                let b: Vec<u8> = (0..lb).map(|i| (i * 13 + 1) as u8).collect();
-                let combined: Vec<u8> = a.iter().chain(b.iter()).copied().collect();
-                let got = crc32_combine(crc32(&a), crc32(&b), b.len() as u64);
-                assert_eq!(
-                    got,
-                    crc32(&combined),
-                    "mismatch for len(a)={la}, len(b)={lb}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn combines_zero_padding_matching_a_padded_hash() {
-        // The actual PAR2 quick-check use case: real data followed by a
-        // run of zero bytes (PAR2 pads a file's last slice to the slice
-        // size before hashing it).
-        let real = b"the quick brown fox jumps over the lazy dog";
-        let pad_len = 20usize;
-        let mut padded = real.to_vec();
-        padded.extend(std::iter::repeat_n(0u8, pad_len));
-
-        let combined = crc32_combine(crc32(real), crc32(&vec![0u8; pad_len]), pad_len as u64);
-        assert_eq!(combined, crc32(&padded));
-    }
-}
-
 // --- Segmentation ---
 
 /// Split a file of `file_size` bytes into `(offset, len)` segments of at most
@@ -438,4 +372,70 @@ pub fn encode(out: &mut Vec<u8>, data: &[u8], line_len: usize) -> u32 {
     let crc = crc32(data);
     scalar::encode_scalar(out, data, line_len);
     crc
+}
+
+#[cfg(test)]
+mod crc32_combine_tests {
+    use super::*;
+
+    #[test]
+    fn combining_with_a_zero_length_second_part_is_identity() {
+        let a = b"hello world";
+        assert_eq!(crc32_combine(crc32(a), crc32(b""), 0), crc32(a));
+    }
+
+    #[test]
+    fn combines_two_short_strings() {
+        let a = b"hello ";
+        let b = b"world!";
+        let combined: Vec<u8> = a.iter().chain(b.iter()).copied().collect();
+        assert_eq!(
+            crc32_combine(crc32(a), crc32(b), b.len() as u64),
+            crc32(&combined)
+        );
+    }
+
+    #[test]
+    fn combines_empty_first_part() {
+        let b = b"world!";
+        assert_eq!(
+            crc32_combine(crc32(b""), crc32(b), b.len() as u64),
+            crc32(b)
+        );
+    }
+
+    #[test]
+    fn combines_across_many_length_pairs() {
+        // Exercise a broad range of lengths on both sides, including
+        // lengths that aren't powers of two, to catch an off-by-one in the
+        // exponentiation-by-squaring bit-consumption loop.
+        let lengths = [0usize, 1, 2, 3, 7, 8, 9, 63, 64, 65, 255, 256, 257, 1000];
+        for &la in &lengths {
+            for &lb in &lengths {
+                let a: Vec<u8> = (0..la).map(|i| (i * 7 + 3) as u8).collect();
+                let b: Vec<u8> = (0..lb).map(|i| (i * 13 + 1) as u8).collect();
+                let combined: Vec<u8> = a.iter().chain(b.iter()).copied().collect();
+                let got = crc32_combine(crc32(&a), crc32(&b), b.len() as u64);
+                assert_eq!(
+                    got,
+                    crc32(&combined),
+                    "mismatch for len(a)={la}, len(b)={lb}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn combines_zero_padding_matching_a_padded_hash() {
+        // The actual PAR2 quick-check use case: real data followed by a
+        // run of zero bytes (PAR2 pads a file's last slice to the slice
+        // size before hashing it).
+        let real = b"the quick brown fox jumps over the lazy dog";
+        let pad_len = 20usize;
+        let mut padded = real.to_vec();
+        padded.extend(std::iter::repeat_n(0u8, pad_len));
+
+        let combined = crc32_combine(crc32(real), crc32(&vec![0u8; pad_len]), pad_len as u64);
+        assert_eq!(combined, crc32(&padded));
+    }
 }
