@@ -7,6 +7,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-29
+
+### Fixed
+- Files that fit in a single article and carry a `=ypart` line, as ngPost writes them, were decoded with that line as part of the data. `penne archive-info` failed on them with `invalid yEnc byte range`, and `penne download` got extra bytes at the start of the file. `=ypart` is now read whenever it is present, and `pcrc32=` is checked on these articles too.
+
 ## [0.9.0] — 2026-12-22
 
 ### Added

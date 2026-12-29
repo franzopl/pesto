@@ -12,6 +12,9 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+### Fixed
+- `pesto::yenc::decode_part` reads the `=ypart` line and `pcrc32=` of single-article files instead of decoding `=ypart` as data. Affects library users such as `penne`; posting is unchanged.
+
 ## [0.12.2] — 2026-12-24
 
 ### Added

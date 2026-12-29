@@ -41,12 +41,12 @@ pub struct DecodedPart {
     pub end: u64,
     /// Decoded raw bytes.
     pub data: Vec<u8>,
-    /// This part's CRC-32, from `=yend pcrc32=` (multi-part) or `=yend
-    /// crc32=` (single-part). `None` if the sending client omitted it
+    /// This part's CRC-32, from `=yend pcrc32=`, or from `=yend crc32=` when
+    /// the part is the whole file and carries no `pcrc32=`. `None` if the sending client omitted it
     /// (allowed by the spec, though `pesto` itself always sends it).
     pub part_crc32: Option<u32>,
-    /// Whole-file CRC-32, from `=yend crc32=`. Only ever present on a
-    /// multi-part `=yend`, and only some encoders bother (`pesto` doesn't
+    /// Whole-file CRC-32, from `=yend crc32=`. Optional on a multi-part
+    /// `=yend`, and only some encoders bother (`pesto` doesn't
     /// know it until every part has been produced).
     pub file_crc32: Option<u32>,
 }
@@ -79,19 +79,21 @@ pub fn decode_part(body: &[u8]) -> Result<DecodedPart> {
     let ybegin = parse_ybegin(lines[ybegin_idx])?;
 
     let mut idx = ybegin_idx + 1;
-    let (begin, end) = if ybegin.total > 1 {
-        let line = *lines
-            .get(idx)
-            .context("multi-part article is missing its =ypart line")?;
-        anyhow::ensure!(
-            line.starts_with(b"=ypart"),
-            "expected =ypart line after multi-part =ybegin, found something else"
-        );
-        let span = parse_ypart(line)?;
-        idx += 1;
-        span
-    } else {
-        (1, ybegin.size)
+    // The spec requires =ypart only on multi-part articles, but some posters
+    // (ngPost) also write it when the file fits in one. It can never be data:
+    // encoders escape `=` themselves, and `=y` is reserved for control lines.
+    let (begin, end) = match lines.get(idx) {
+        Some(line) if line.starts_with(b"=ypart") => {
+            idx += 1;
+            parse_ypart(line)?
+        }
+        _ => {
+            anyhow::ensure!(
+                ybegin.total <= 1,
+                "multi-part article is missing its =ypart line after =ybegin"
+            );
+            (1, ybegin.size)
+        }
     };
 
     let yend_idx = lines[idx..]
@@ -106,10 +108,13 @@ pub fn decode_part(body: &[u8]) -> Result<DecodedPart> {
     }
 
     let yend = parse_yend(lines[yend_idx])?;
-    let (part_crc32, file_crc32) = if ybegin.total > 1 {
-        (yend.pcrc32, yend.crc32)
+    // `crc32=` covers the whole file, so it can stand in for a missing
+    // `pcrc32=` only when this part is the whole file.
+    let whole_file = ybegin.total <= 1 && begin == 1 && end == ybegin.size;
+    let part_crc32 = if whole_file {
+        yend.pcrc32.or(yend.crc32)
     } else {
-        (yend.crc32, yend.crc32)
+        yend.pcrc32
     };
 
     Ok(DecodedPart {
@@ -122,7 +127,7 @@ pub fn decode_part(body: &[u8]) -> Result<DecodedPart> {
         end,
         data,
         part_crc32,
-        file_crc32,
+        file_crc32: yend.crc32,
     })
 }
 
@@ -396,6 +401,68 @@ mod tests {
     fn missing_yend_is_an_error() {
         let err = decode_part(b"=ybegin line=128 size=2 name=x\r\nhi\r\n").unwrap_err();
         assert!(err.to_string().contains("=yend"));
+    }
+
+    /// ngPost and other posters write `=ypart` and `pcrc32=` even when the
+    /// whole file fits in one article.
+    fn single_part_with_ypart(data: &[u8], pcrc32: u32) -> Vec<u8> {
+        let encoded = encode_part(
+            "small.rar",
+            data.len() as u64,
+            PartSpec {
+                number: 1,
+                total: 1,
+                offset: 0,
+            },
+            data,
+            128,
+            None,
+        )
+        .body;
+        let data_start = find_subslice(&encoded, b"\r\n").unwrap() + 2;
+        let data_end = find_subslice(&encoded, b"=yend").unwrap();
+        let size = data.len();
+        let mut body = format!(
+            "=ybegin part=1 total=1 line=128 size={size} name=small.rar\r\n=ypart begin=1 end={size}\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(&encoded[data_start..data_end]);
+        body.extend_from_slice(
+            format!("=yend size={size} part=1 pcrc32={pcrc32:08x}\r\n").as_bytes(),
+        );
+        body
+    }
+
+    #[test]
+    fn single_part_with_ypart_is_not_decoded_as_data() {
+        let data: Vec<u8> = (0u8..=255).cycle().take(1000).collect();
+        let decoded = decode_part(&single_part_with_ypart(&data, crc32(&data))).unwrap();
+        assert_eq!(decoded.data, data);
+        assert_eq!((decoded.begin, decoded.end), (1, 1000));
+        assert_eq!(decoded.part_crc32, Some(crc32(&data)));
+        assert!(decoded.crc_matches());
+    }
+
+    #[test]
+    fn single_part_pcrc32_mismatch_is_detected() {
+        let data = b"hello world".to_vec();
+        let decoded = decode_part(&single_part_with_ypart(&data, !crc32(&data))).unwrap();
+        assert_eq!(decoded.data, data);
+        assert!(!decoded.crc_matches());
+    }
+
+    #[test]
+    fn ypart_without_total_does_not_use_the_file_crc_for_the_part() {
+        // `total=` is optional in the spec, so a part of a larger file can
+        // look like a single-part article until its `=ypart` is read.
+        let decoded = decode_part(
+            b"=ybegin part=2 line=128 size=6 name=x\r\n=ypart begin=4 end=6\r\n\x8b\x8c\x8d\r\n=yend size=3 part=2 crc32=deadbeef\r\n",
+        )
+        .unwrap();
+        assert_eq!(decoded.data, b"abc");
+        assert_eq!((decoded.begin, decoded.end), (4, 6));
+        assert_eq!(decoded.part_crc32, None);
+        assert_eq!(decoded.file_crc32, Some(0xDEAD_BEEF));
     }
 
     #[test]
