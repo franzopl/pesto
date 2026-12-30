@@ -221,6 +221,7 @@ if [ -n "$CONFIG_URL" ]; then
         warn "config.toml already exists at ${CONFIG_PATH} - not overwriting. Delete it first if you want the one from --config-url."
     else
         curl -fsSL "$CONFIG_URL" -o "$CONFIG_PATH"
+        chmod 600 "$CONFIG_PATH" # it holds the server password
         log "config.toml installed to ${CONFIG_PATH}"
         HAVE_CONFIG=1
     fi
