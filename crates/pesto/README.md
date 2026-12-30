@@ -289,6 +289,7 @@ compatibility gates and non-goals.
 |------|---------|--------------|---------------|----------------------|
 | `none` (default) | real name | real name | config value | yes |
 | `full` | random, unique per article | opaque random, stable per physical file | random per article | yes |
+| `article` | random, unique per article | random, unique per article | random per article | yes |
 | `full-shared` | shared prefix + real extension, same across the release | shared prefix + random suffix, per file | random, shared across the release | yes |
 | `light` | shared prefix, same across the release | identical to Subject | random, shared across the release | wire Subject |
 
@@ -337,12 +338,34 @@ pesto --obfuscate=full-shared movie.mkv
 
 This is a distinct, explicit choice rather than the default for `full`: reusing
 one name across the whole release is exactly the kind of correlation that the
-legacy strict `article` mode (below) is designed to prevent, so pick `full-shared` only when
+`article` mode (below) is designed to prevent, so pick `full-shared` only when
 indexer compatibility matters more than resistance to wire-metadata
 correlation.
 
 [issue #58]: https://github.com/franzopl/pesto/issues/58
 [issue #106]: https://github.com/franzopl/pesto/issues/106
+
+### Article mode (no grouping by name)
+
+`--obfuscate=article` is `full` with the yEnc `name=` also changed in every
+article. Under `full`, an indexer that reads article bodies can still assemble
+each file, because its articles share one yEnc name. Under `article` no name
+connects two articles; use it when the post should not show up in indexers.
+
+```bash
+pesto --obfuscate=article movie.mkv
+
+# Also keep the content private
+pesto --obfuscate=article --password movie.mkv
+```
+
+Two things stay visible in the article bodies. The yEnc headers carry the file
+size and part number, which clients need, so software built to correlate them
+can still match articles. PAR2 volumes contain the real file names (or the
+archive name with `--compress`), which clients need to rename files. A file
+small enough for one article is complete on its own in every mode.
+
+`paranoid` is accepted as an alias.
 
 ### Legacy header-fragmented alias
 
@@ -355,11 +378,6 @@ articles by its yEnc name.
 ```bash
 pesto --obfuscate=header-fragmented movie.mkv
 ```
-
-> **Legacy note:** `article` is hidden and experimental. It, and its
-> `paranoid` alias, retain the old strict behavior where Subject, yEnc name and
-> From all change per article. It is not compatible with conventional
-> multipart PAR2 repair and cleanup.
 
 ---
 
@@ -1001,7 +1019,7 @@ Environment variables available to the pre-hook:
 | `PESTO_CATEGORY` | Value of `--nzb-category` (empty when not set) |
 | `PESTO_NZB_TITLE` | Value of `--nzb-title` (empty when not set) |
 | `PESTO_NZB_NAME` | Deprecated alias of `PESTO_NZB_TITLE`, same value |
-| `PESTO_OBFUSCATE` | Obfuscation mode in use: `none`, `light`, `full-shared`, `full`, or legacy `article` |
+| `PESTO_OBFUSCATE` | Obfuscation mode in use: `none`, `light`, `full-shared`, `full` or `article` |
 | `PESTO_PAR2` | PAR2 redundancy percentage (e.g. `10`) |
 | `PESTO_TAGS` | Space-separated list of NZB tags (empty when none) |
 | `PESTO_TMDB_ID` | Value of `--tmdb` / `--tmdb-id` (empty when not set) |
@@ -1033,7 +1051,7 @@ following environment variables:
 | `PESTO_CATEGORY` | Value of `--nzb-category` (empty when not set) |
 | `PESTO_NZB_TITLE` | Value of `--nzb-title` (empty when not set) |
 | `PESTO_NZB_NAME` | Deprecated alias of `PESTO_NZB_TITLE`, same value |
-| `PESTO_OBFUSCATE` | Obfuscation mode in use: `none`, `light`, `full-shared`, `full`, or legacy `article` |
+| `PESTO_OBFUSCATE` | Obfuscation mode in use: `none`, `light`, `full-shared`, `full` or `article` |
 | `PESTO_PAR2` | PAR2 redundancy percentage (e.g. `10`) |
 | `PESTO_TAGS` | Space-separated list of NZB tags (empty when none) |
 | `PESTO_TMDB_ID` | Value of `--tmdb` / `--tmdb-id` (empty when not set) |
@@ -1133,7 +1151,7 @@ picked up automatically — no config change needed.
 | `--article-size <SIZE>` | `posting.article_size` | `768000` | Target segment size before yEnc encoding, in bytes or with a unit such as `750K` or `3M` (powers of 1024). Servers set their own maximum, so test a larger size with yours first |
 | `--line-length <CHARS>` | `posting.line_length` | `128` | yEnc encoded line length |
 | `--retries <N>` | `posting.retries` | `3` | Post attempts per segment |
-| `--obfuscate[=MODE]` | `posting.obfuscate` | `none` | `none`, `light`, `full-shared`, `full`; `header-fragmented` is a compatibility alias; bare flag = `full` (`article` hidden/experimental) |
+| `--obfuscate[=MODE]` | `posting.obfuscate` | `none` | `none`, `light`, `full-shared`, `full`, `article`; `header-fragmented` is a compatibility alias of `full`; bare flag = `full` |
 | `--date <VALUE>` | `posting.date` | server-supplied | `now`, deprecated `random` (last 2 h), or an RFC 2822 timestamp |
 | `--no-archive` | `posting.no_archive` | off | Add `X-No-Archive: yes` to every article |
 | `--message-id-domain <D>` | `posting.message_id_domain` | random | Fixed domain for `Message-ID` headers |

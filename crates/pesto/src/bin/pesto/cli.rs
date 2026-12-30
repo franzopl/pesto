@@ -150,8 +150,11 @@ pub(super) struct Cli {
     #[arg(long, value_name = "DIR")]
     nzb_dir: Option<PathBuf>,
 
-    /// Obfuscation mode: `none`, `full`, `full-shared`, or `light`. A bare
-    /// `--obfuscate` means `full`. `full-shared` reuses one random name
+    /// Obfuscation mode: `none`, `full`, `article`, `full-shared`, or `light`.
+    /// A bare `--obfuscate` means `full`: random subject and sender per
+    /// article, one random yEnc name per file, by which an indexer can still
+    /// assemble single files. `article` also changes the yEnc name in every
+    /// article, so names connect nothing. `full-shared` reuses one random name
     /// across every file in the release (archive + PAR2 volumes) so
     /// indexers can still group them; `light` is the same, but the yEnc
     /// `name=` matches the Subject exactly instead of adding its own random

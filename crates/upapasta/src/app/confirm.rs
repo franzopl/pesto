@@ -179,10 +179,10 @@ impl App {
     fn confirm_cycle_obfuscate(&mut self, _forward: bool) {
         let next = match self.obf_effective() {
             ObfuscateMode::None => ObfuscateMode::Full,
-            ObfuscateMode::Full => ObfuscateMode::FullShared,
+            ObfuscateMode::Full => ObfuscateMode::Article,
+            ObfuscateMode::Article => ObfuscateMode::FullShared,
             ObfuscateMode::FullShared => ObfuscateMode::Light,
             ObfuscateMode::Light => ObfuscateMode::None,
-            ObfuscateMode::Article => ObfuscateMode::None,
         };
         self.config_state.overrides.obfuscate = Some(next);
     }
@@ -384,7 +384,7 @@ impl App {
                 "Light: like Full (shared), but subject and yEnc name match exactly"
             }
             ObfuscateMode::Article => {
-                "Article: unique subject + yEnc name + poster per article (experimental)"
+                "Article: unique subject + yEnc name + poster per article, so indexers cannot group by name"
             }
         }
     }

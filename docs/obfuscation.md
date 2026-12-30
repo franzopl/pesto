@@ -13,14 +13,17 @@ without its NZB?**
 | `none` | A header indexer can discover and assemble files by their real paths. | Standards-friendly public posting. |
 | `light` | A header/body indexer can group the release through a shared prefix and the deliberate Subject = yEnc-name signal. | Compatibility with indexers that require the exact-match fingerprint. |
 | `full-shared` | A header/body indexer can group the release through a shared prefix without Subject equalling yEnc `name=`. | Discoverability without that exact-match fingerprint. |
-| `full` | A header-only observer cannot associate segments, while a body-aware observer can group one physical file by its opaque yEnc name. | Private default with conventional client assembly and PAR2 cleanup. |
+| `full` | A header-only observer cannot associate segments, while a body-aware observer can group one physical file by its opaque yEnc name. | Private headers with one stable name per file. |
+| `article` | No name or sender on the wire connects two articles; correlating them takes the yEnc size and part fields or PAR2 checksums. | Keeping files out of indexers that assemble by yEnc name. |
 
 `header-fragmented` remains accepted as a compatibility alias for `full`.
-`article` remains hidden and experimental. Its legacy alias `paranoid` keeps
-the old strict behavior: Subject, From and yEnc name all change per article.
-It is deliberately not a SABnzbd/NZBGet-compatible mode for multipart PAR2
-repair and cleanup. Existing configurations therefore retain their privacy
-semantics instead of being silently weakened.
+`paranoid` remains accepted as an alias for `article`.
+
+`article` hides names, not sizes. Every yEnc header still states the file size
+and part number and every trailer the part's CRC32, and PAR2 volumes state the
+real name, size and per-slice checksums. Clients need all of them. Software
+that reads article bodies and compares these fields can rebuild a file without
+its NZB; software that groups by name cannot.
 
 ## Exact artifacts
 
@@ -28,18 +31,18 @@ The quoted name below means the value inside Pesto's conventional
 `"name" yEnc (part/total)` Subject. NZB 1.1 has no `file@name` attribute;
 Pesto does not emit one.
 
-| Artifact | `none` | `light` | `full-shared` | `full` |
+| Artifact | `none` | `light` | `full-shared` | `full` | `article` |
 |---|---|---|---|---|---|
-| NNTP Subject quoted name | canonical client path | release prefix/file suffix | release prefix/file suffix | random per article |
-| yEnc `name=` | canonical client path | identical to Subject name | same release prefix plus independent suffix | independent random per physical file |
-| From | configured value | random per release | random per release | random per article |
-| Date | omitted unless requested | same | same | same |
-| Message-ID | 128 random bits as 32 lowercase hex digits | same | same | same |
-| Message-ID domain | random per article unless configured | same | same | same |
-| Standalone PAR2 index posted | yes | yes | yes | no |
-| Recovery volumes posted | yes | yes | yes | yes |
-| PAR2 FileDesc name | canonical client path using `/` | same | same | same |
-| NZB Subject quoted name | canonical client path | wire Subject name | canonical client path | canonical client path |
+| NNTP Subject quoted name | canonical client path | release prefix/file suffix | release prefix/file suffix | random per article | random per article |
+| yEnc `name=` | canonical client path | identical to Subject name | same release prefix plus independent suffix | independent random per physical file | random per article |
+| From | configured value | random per release | random per release | random per article | random per article |
+| Date | omitted unless requested | same | same | same | same |
+| Message-ID | 128 random bits as 32 lowercase hex digits | same | same | same | same |
+| Message-ID domain | random per article unless configured | same | same | same | same |
+| Standalone PAR2 index posted | yes | yes | yes | no | no |
+| Recovery volumes posted | yes | yes | yes | yes | yes |
+| PAR2 FileDesc name | canonical client path using `/` | same | same | same | same |
+| NZB Subject quoted name | canonical client path | wire Subject name | canonical client path | canonical client path | canonical client path |
 
 The generated NZB's quoted Subject name is intentionally the client path in
 every mode except `light`. `light` mirrors the wire Subject so its opaque name
@@ -50,6 +53,14 @@ payload names inside their encrypted headers. SABnzbd initially names the
 download from the NZB value, while NZBGet can also use it when the yEnc name
 looks obfuscated. PAR2 FileDesc remains the authoritative rename source for
 the modes that retain a canonical client path.
+
+Random names are 24–40 alphanumeric characters. The minimum matters to NZBGet:
+with `FileNaming=auto` (its default) it prefers the NZB's name only when the
+yEnc name matches one of its [obfuscation
+patterns](https://github.com/nzbgetcom/nzbget/blob/v26.1/daemon/queue/Deobfuscation.h),
+here `^[0-9a-zA-Z]{24,256}`. Otherwise the file keeps its opaque name, and if
+its first article is missing there is no 16 KiB hash to rename it by, so the
+repair fails despite sufficient recovery data.
 
 For an obfuscated PAR2 recovery volume, Pesto keeps the random yEnc stem but
 adds only the technical `.volNNN+NNN.par2` suffix (`.par2` for an index).
@@ -128,8 +139,7 @@ where that external binary is unavailable:
   NZBGet can count its recovery blocks and classify it for final cleanup. A
   2026-11-03 NZBGet 26.1 run showed the earlier `.par2`-only name failing a
   repair that needed more blocks than there were volumes, in both `full` and
-  `article`. This is intentionally not the legacy strict
-  `article` mode.
+  `article`.
 - A raw FileDesc path `Árvore/legenda-ação.txt` retained the correct contents
   but became the mojibake path `Ãrvore/legenda-aÃ§Ã£o.txt`. Inspection of
   NZBGet's exact bundled `par2cmdline-turbo` tag confirmed an unconditional
@@ -149,6 +159,25 @@ physical file while each repost received a fresh Subject and From. The run
 completed and wrote its NZB, covering the check/repost identity contract over
 the actual client/server protocol.
 
+### `article` and missing first articles (2026-12-30)
+
+Local runs against SABnzbd 5.2.1 and NZBGet 26.1, without network access:
+
+- With the earlier 10–30 character names, NZBGet failed to repair a 40 MB file
+  whose first article was missing in 4 of 8 `full` and 6 of 8 `article` posts;
+  every opaque name left behind had fewer than 24 characters. With 24–40
+  characters, all 48 posts (`full`, `article` and `full-shared`, with
+  `DirectRename` on and off) were repaired and renamed.
+- `light` still fails that case in NZBGet (8 of 8 with the earlier names): its
+  NZB carries the opaque name on purpose, so there is no real name to fall back
+  to.
+- `article` posts of a 300 MB file, a nested tree with non-ASCII names, RAR
+  volumes, a 7z and 7z volumes (archives with password), each missing the first
+  and one later article, were restored with matching content by both clients.
+  The opaque multipart PAR2 fragments that NZBGet left behind before volumes
+  kept their `.volNNN+NNN.par2` suffix (issue #177) no longer occur. SABnzbd
+  sometimes leaves one correctly named recovery volume, in `full` as well.
+
 MultiPar and QuickPar are useful Windows compatibility gates for PAR2 path
 handling, but they do not define the NNTP/NZB posting contract.
 
@@ -156,9 +185,9 @@ handling, but they do not define the NNTP/NZB posting contract.
 
 Resume state and version-2 spool entries persist the exact Subject, yEnc name,
 From and Date used for each article. Check/repost reuses that identity in every
-mode except `full` and legacy `article`: both receive a new
+mode except `full` and `article`: both receive a new
 per-article Subject and From after a confirmed miss; `full` keeps
-the file's yEnc name while legacy `article` rotates it too. Legacy obfuscated
+the file's yEnc name while `article` rotates it too. Legacy obfuscated
 resume state lacks enough information
 to extend a file without violating its contract and is rejected with a
 migration error. Legacy spool bytes without identity metadata are ignored and

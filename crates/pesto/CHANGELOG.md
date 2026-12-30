@@ -12,7 +12,11 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+### Changed
+- `--obfuscate=article` is now a supported mode, listed in `--help`. It changes the yEnc name in every article, so indexers that assemble files by yEnc name, which works under `full`, have nothing to group by. A bare `--obfuscate` still means `full`.
+
 ### Fixed
+- Random names are now 24–40 characters long (was 10–30). NZBGet kept shorter names instead of the real one from the `.nzb`, so in the obfuscated modes a file whose first article was missing often could not be repaired despite enough PAR2 data. `light` is not covered: its `.nzb` carries the random name.
 - `pesto::yenc::decode_part` reads the `=ypart` line and `pcrc32=` of single-article files instead of decoding `=ypart` as data. Affects library users such as `penne`; posting is unchanged.
 
 ## [0.12.2] — 2026-12-24

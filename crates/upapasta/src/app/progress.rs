@@ -99,7 +99,7 @@ pub fn obf_label(mode: ObfuscateMode) -> &'static str {
         ObfuscateMode::Full => "Full",
         ObfuscateMode::FullShared => "Full (shared)",
         ObfuscateMode::Light => "Light (shared, matching)",
-        ObfuscateMode::Article => "Article (experimental)",
+        ObfuscateMode::Article => "Article",
     }
 }
 
