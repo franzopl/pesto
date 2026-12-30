@@ -134,6 +134,26 @@ fn compression_posts_the_archive_without_executing_hooks() {
     );
 }
 
+/// PAR2 describes the archive under its NZB name, so a release name in the NZB
+/// would also be readable from any recovery volume.
+#[test]
+fn article_mode_publishes_a_random_archive_name() {
+    if which_7z_missing() {
+        eprintln!("skipping: 7z not found in PATH");
+        return;
+    }
+    for (mode, hidden) in [("article", true), ("light", true), ("full", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("Secret.Release.mkv");
+        std::fs::write(&input, vec![0xABu8; 64]).unwrap();
+
+        let obfuscate = format!("--obfuscate={mode}");
+        let nzb = post_and_read_nzb(dir.path(), &["--compress", &obfuscate], &[input]);
+        assert!(nzb.contains(".7z"), "{mode}: {nzb}");
+        assert_eq!(!nzb.contains("Secret.Release"), hidden, "{mode}: {nzb}");
+    }
+}
+
 #[test]
 fn loose_upload_declares_no_archive() {
     let dir = tempfile::tempdir().unwrap();

@@ -15,6 +15,7 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 ### Changed
 - `--obfuscate=article` is now a supported mode, listed in `--help`. It changes the yEnc name in every article, so indexers that assemble files by yEnc name, which works under `full`, have nothing to group by.
 - A bare `--obfuscate` now means `article` instead of `full`. Pass `--obfuscate=full` for the previous behavior; `obfuscate = "full"` in `config.toml` is unaffected.
+- `--obfuscate=article` with `--compress` gives the archive a random name in the `.nzb` and in PAR2, as `light` does, instead of the release name. Payload names are restored on extraction.
 
 ### Fixed
 - Random names are now 24–40 characters long (was 10–30). NZBGet kept shorter names instead of the real one from the `.nzb`, so in the obfuscated modes a file whose first article was missing often could not be repaired despite enough PAR2 data. `light` is not covered: its `.nzb` carries the random name.

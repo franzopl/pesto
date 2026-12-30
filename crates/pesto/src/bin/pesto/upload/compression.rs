@@ -153,7 +153,7 @@ pub(crate) async fn run(
     let inputs = std::iter::once(archive.path)
         .chain(archive.extra_paths)
         .map(|path| {
-            let published_stem = if config.obfuscate == ObfuscateMode::Light {
+            let published_stem = if config.obfuscate.hides_archive_name() {
                 &archive_stem
             } else {
                 &client_stem

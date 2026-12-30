@@ -85,6 +85,17 @@ pub(crate) struct ObfuscationPolicy {
 }
 
 impl ObfuscateMode {
+    /// Whether an archive pesto creates keeps its random name in the NZB and
+    /// the PAR2 File Description packets, instead of the release name.
+    ///
+    /// Clients need the real name there only for raw files; for an archive
+    /// they restore the payload names by extracting it. Recovery volumes begin
+    /// with their FileDesc packets, so a release name in them is readable from
+    /// a single article.
+    pub const fn hides_archive_name(self) -> bool {
+        matches!(self, Self::Light | Self::Article)
+    }
+
     pub(crate) const fn policy(self) -> ObfuscationPolicy {
         match self {
             Self::None => ObfuscationPolicy {

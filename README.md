@@ -377,8 +377,9 @@ Every mode above except `light` writes the canonical client path into the
 mirrors its opaque wire Subject so the NZB supplies the same search token used
 by public indexers. With `--compress`, that token also names the 7z/RAR archive
 and its PAR2 FileDesc records; use a password to keep the archive's payload
-names private. The other modes keep the client path in PAR2 File Description
-packets so SABnzbd and NZBGet can perform their normal rename.
+names private. `article` also gives the archive a random name in the `.nzb` and
+PAR2, unrelated to the wire names. Otherwise the client path is kept in PAR2
+File Description packets so SABnzbd and NZBGet can perform their normal rename.
 
 Pesto omits `Date:` by default in every mode and lets the server supply it.
 Use `--date now` or an explicit timestamp only when required. The legacy
@@ -475,9 +476,11 @@ pesto --obfuscate --password movie.mkv
 
 Two things stay visible in the article bodies. The yEnc headers carry the file
 size and part number, which clients need, so software built to correlate them
-can still match articles. PAR2 volumes contain the real file names (or the
-archive name with `--compress`), which clients need to rename files. A file
-small enough for one article is complete on its own in every mode.
+can still match articles. PAR2 volumes contain the real file names, which
+clients need to rename files; with `--compress` they contain only a random
+archive name, and the real names come back on extraction. Add `--password`, or
+the archive itself still lists them. A file small enough for one article is
+complete on its own in every mode.
 
 `paranoid` is accepted as an alias.
 

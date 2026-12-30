@@ -21,8 +21,8 @@ A bare `--obfuscate` selects `article`. `paranoid` remains accepted as an alias
 for it.
 
 `article` hides names, not sizes. Every yEnc header still states the file size
-and part number and every trailer the part's CRC32, and PAR2 volumes state the
-real name, size and per-slice checksums. Clients need all of them. Software
+and part number and every trailer the part's CRC32, and PAR2 volumes state
+sizes, per-slice checksums and, unless pesto created the archive, real names. Clients need all of them. Software
 that reads article bodies and compares these fields can rebuild a file without
 its NZB; software that groups by name cannot.
 
@@ -50,7 +50,9 @@ every mode except `light`. `light` mirrors the wire Subject so its opaque name
 is a shareable indexer-search token. With `--compress` it also becomes the
 archive and PAR2 FileDesc name, leaving one identity for the archive, NZB,
 wire and recovery set; password-protected 7z/RAR archives retain the real
-payload names inside their encrypted headers. SABnzbd initially names the
+payload names inside their encrypted headers. `article` with `--compress` also
+publishes a random archive name in the NZB and PAR2 FileDesc, but it appears
+nowhere in the Subject or yEnc headers. SABnzbd initially names the
 download from the NZB value, while NZBGet can also use it when the yEnc name
 looks obfuscated. PAR2 FileDesc remains the authoritative rename source for
 the modes that retain a canonical client path.

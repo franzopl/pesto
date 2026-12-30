@@ -361,9 +361,11 @@ pesto --obfuscate --password movie.mkv
 
 Two things stay visible in the article bodies. The yEnc headers carry the file
 size and part number, which clients need, so software built to correlate them
-can still match articles. PAR2 volumes contain the real file names (or the
-archive name with `--compress`), which clients need to rename files. A file
-small enough for one article is complete on its own in every mode.
+can still match articles. PAR2 volumes contain the real file names, which
+clients need to rename files; with `--compress` they contain only a random
+archive name, and the real names come back on extraction. Add `--password`, or
+the archive itself still lists them. A file small enough for one article is
+complete on its own in every mode.
 
 `paranoid` is accepted as an alias.
 
