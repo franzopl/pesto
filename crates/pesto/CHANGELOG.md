@@ -16,9 +16,12 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 - `--obfuscate=article` is now a supported mode, listed in `--help`. It changes the yEnc name in every article, so indexers that assemble files by yEnc name, which works under `full`, have nothing to group by.
 - A bare `--obfuscate` now means `article` instead of `full`. Pass `--obfuscate=full` for the previous behavior; `obfuscate = "full"` in `config.toml` is unaffected.
 - `--obfuscate=article` with `--compress` gives the archive a random name in the `.nzb` and in PAR2, as `light` does, instead of the release name. Payload names are restored on extraction.
+- `--config <PATH>` pointing to a file other than the default one no longer runs the scripts in `~/.config/pesto/hooks/` and `~/.config/pesto/pre-hooks/`, so a test run cannot reach the indexers set up there. Set `no_hooks = false` under `[output]` in that file to run them. `--pre-hook`, `--post-hook` and their config values are unaffected.
 
 ### Fixed
 - Random names are now 24–40 characters long (was 10–30). NZBGet kept shorter names instead of the real one from the `.nzb`, so in the obfuscated modes a file whose first article was missing often could not be repaired despite enough PAR2 data. `light` is not covered: its `.nzb` carries the random name.
+- Two uploads of the same release name within one second no longer replace the first upload's `.nzb` with the second's. Overwriting an existing `--out` file also no longer changes the archived copy of the earlier upload.
+- `--nzb-title` documentation: SABnzbd ignores the title and names the job after the `.nzb` file.
 - `pesto::yenc::decode_part` reads the `=ypart` line and `pcrc32=` of single-article files instead of decoding `=ypart` as data. Affects library users such as `penne`; posting is unchanged.
 
 ## [0.12.2] — 2026-12-24

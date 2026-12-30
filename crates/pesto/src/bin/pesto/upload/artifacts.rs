@@ -85,9 +85,12 @@ pub(crate) async fn write(request: ArtifactRequest<'_>) -> Result<Option<PathBuf
         &metadata,
         config.obfuscate,
     );
-    tokio::fs::write(&archive_path, &xml)
-        .await
+    // The archive name only has one-second resolution; never reuse a taken one.
+    let archive_path = pesto::nzb::write_unique(&archive_path, xml.as_bytes())
         .with_context(|| format!("writing nzb file `{}`", archive_path.display()))?;
+    if nzb_user_dest.is_none() {
+        reported_path = Some(archive_path.clone());
+    }
 
     if let Some(destination) = &nzb_user_dest {
         if let Some(parent) = destination.parent() {
@@ -95,8 +98,9 @@ pub(crate) async fn write(request: ArtifactRequest<'_>) -> Result<Option<PathBuf
         }
         let effective_destination = resolve_nzb_dest(destination, config.nzb_conflict).await?;
         if std::fs::hard_link(&archive_path, &effective_destination).is_err() {
-            std::fs::copy(&archive_path, &effective_destination)
-                .with_context(|| format!("copying nzb to `{}`", effective_destination.display()))?;
+            // Already exists (`nzb_conflict = "overwrite"`) or cannot be linked.
+            pesto::nzb::write_file(&effective_destination, xml.as_bytes())
+                .with_context(|| format!("writing nzb to `{}`", effective_destination.display()))?;
         }
         reported_path = Some(effective_destination);
     }

@@ -316,7 +316,8 @@ pub(super) struct Cli {
     pub(super) archive_password: Option<String>,
 
     /// Friendly display name emitted as `<meta type="title">` in the `.nzb`
-    /// (shown by NZBGet / SABnzbd) [config: output.nzb_title].
+    /// [config: output.nzb_title]. Informational: SABnzbd ignores it and names
+    /// the job after the `.nzb` file, so use `--out` to choose that name.
     #[arg(long, value_name = "NAME")]
     pub(super) nzb_title: Option<String>,
 
@@ -463,8 +464,10 @@ pub(super) struct Cli {
 
     /// Skip the hook scripts in ~/.config/pesto/hooks/ for this run.
     /// The --post-hook and --pre-hook flags are unaffected and still execute.
+    /// Already the default when --config names a file other than the default
+    /// one, unless that file sets `no_hooks = false`.
     #[arg(long)]
-    no_hooks: bool,
+    pub(super) no_hooks: bool,
 
     /// Skip writing to the upload history catalog for this run
     /// [config: output.history = false].

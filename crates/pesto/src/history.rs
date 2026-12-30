@@ -347,10 +347,23 @@ fn archive_nzb(
         return Some(dest);
     }
 
-    fs::hard_link(src, &dest)
-        .or_else(|_| fs::copy(src, &dest).map(|_| ()))
-        .ok()?;
-    Some(dest)
+    // The stamp has one-second resolution, so a second upload of the same
+    // release within that second wants the same name. It gets a `-N` suffix:
+    // copying over `dest` would write through its hard links and replace the
+    // earlier upload's NZB everywhere, including at the user's `--out` path.
+    crate::nzb::create_unique(&dest, |candidate| match fs::hard_link(src, candidate) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+            // No hard links here (other filesystem): copy to a new file.
+            let mut from = fs::File::open(src)?;
+            let mut to = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(candidate)?;
+            std::io::copy(&mut from, &mut to).map(|_| ())
+        }
+        linked => linked,
+    })
+    .ok()
 }
 
 /// Whether two paths refer to the same on-disk file (same device + inode).
@@ -554,6 +567,28 @@ mod tests {
         // Neither the source nor the destination may have been truncated.
         assert_eq!(fs::read(&src).unwrap(), b"<nzb>real content</nzb>");
         assert_eq!(fs::read(&dest).unwrap(), b"<nzb>real content</nzb>");
+    }
+
+    // Regression: two uploads of the same release name within one second share
+    // a stamp. The second must not replace the first one's NZB, which is hard
+    // linked to the archive copy.
+    #[test]
+    fn archive_nzb_same_stamp_and_name_keeps_both_uploads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let stamp = "20260101T000000Z";
+        let (a, b) = (root.join("a.nzb"), root.join("b.nzb"));
+        fs::write(&a, b"first").unwrap();
+        fs::write(&b, b"second").unwrap();
+
+        let first = archive_nzb(&a, stamp, "Same", Some(root)).unwrap();
+        let second = archive_nzb(&b, stamp, "Same", Some(root)).unwrap();
+
+        assert_ne!(first, second);
+        assert_eq!(fs::read(&a).unwrap(), b"first");
+        assert_eq!(fs::read(&first).unwrap(), b"first");
+        assert_eq!(fs::read(&b).unwrap(), b"second");
+        assert_eq!(fs::read(&second).unwrap(), b"second");
     }
 
     // A normal archive (no collision) still hard-links the NZB into <dir>/nzb.

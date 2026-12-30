@@ -133,7 +133,7 @@ pub(super) fn run_merge_season(
             pesto::config::ObfuscateMode::None,
         );
 
-        std::fs::write(&output_path, &xml)
+        pesto::nzb::write_file(&output_path, xml.as_bytes())
             .with_context(|| format!("writing {}", output_path.display()))?;
 
         eprintln!(

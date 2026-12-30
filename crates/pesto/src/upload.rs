@@ -334,7 +334,7 @@ pub async fn run_upload(
                 &nzb_meta,
                 config.obfuscate,
             );
-            match tokio::fs::write(&out, &xml).await {
+            match crate::nzb::write_file(&out, xml.as_bytes()) {
                 Ok(()) => {
                     emit_status(&progress_tx, format!("wrote nzb: {}", out.display()));
 

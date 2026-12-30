@@ -316,7 +316,7 @@ groups = ["alt.binaries.test"]
 # nzb_conflict = "overwrite"
 
 # nzb_title — value for the <meta type="title"> element in the .nzb.
-# Shown as the release title in NZBGet and SABnzbd. Defaults to the upload name.
+# Informational: SABnzbd ignores it and names the job after the .nzb file.
 # nzb_title = "My Release (2024)"
 # `nzb_name` is a deprecated alias, still accepted with a warning.
 
@@ -398,7 +398,8 @@ groups = ["alt.binaries.test"]
 # no_hooks — skip the executable scripts in ~/.config/pesto/hooks/ and
 # ~/.config/pesto/pre-hooks/. The pre_hook/pre_hooks and post_hook/post_hooks
 # values above are unaffected — only the directory scan is suppressed.
-# Also settable per-run with --no-hooks. Default: false.
+# Also settable per-run with --no-hooks. Default: false, or true when this file
+# is passed with --config and is not the default one.
 # no_hooks = false
 
 # history — write a record to history.jsonl after each upload. Default: true.
