@@ -570,8 +570,7 @@ pub(super) async fn run_batch(
             };
             let xml =
                 pesto::nzb::generate(&all_groups, &season_segments, &nzb_meta, config.obfuscate);
-            tokio::fs::write(&season_path, &xml)
-                .await
+            pesto::nzb::write_file(&season_path, xml.as_bytes())
                 .with_context(|| format!("writing season nzb `{}`", season_path.display()))?;
             if !params.json_mode {
                 println!("\nwrote season nzb: {}", season_path.display());

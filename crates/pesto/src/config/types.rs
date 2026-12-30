@@ -376,7 +376,8 @@ pub struct OutputSection {
     /// Skip the executable scripts in `~/.config/pesto/hooks/` and
     /// `~/.config/pesto/pre-hooks/`. The `post_hooks` and `pre_hooks` config
     /// values are unaffected — only the directory scan is suppressed.
-    /// Default: false. Also settable via `--no-hooks`.
+    /// Default: false; the `pesto` CLI defaults to true for a file passed with
+    /// `--config` that is not the default one. Also settable via `--no-hooks`.
     pub no_hooks: Option<bool>,
     /// Generate a `.nfo` file alongside the `.nzb` after posting.
     pub nfo: Option<bool>,

@@ -319,7 +319,7 @@ pub(crate) fn handle_upload_trigger(app: &mut App, tx: mpsc::UnboundedSender<App
                                 &meta,
                                 config.obfuscate,
                             );
-                            match std::fs::write(&out, xml) {
+                            match pesto::nzb::write_file(&out, xml.as_bytes()) {
                                 Ok(()) => {
                                     let _ = tx.send(AppEvent::Progress(format!(
                                         "wrote season nzb: {}",

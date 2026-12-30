@@ -48,8 +48,8 @@ pub fn generate(
     out.push_str("<nzb xmlns=\"http://www.newzbin.com/DTD/2003/nzb\">\n");
 
     // Collect only the meta fields that are set.
-    // "title" is SABnzbd's documented meta type for a human-readable name;
-    // plain "name" isn't part of the NZB spec (see NzbMeta::name's doc).
+    // "title" is the conventional meta type for a human-readable name; plain
+    // "name" isn't part of the NZB spec (see NzbMeta::name's doc).
     let metas: Vec<(&str, &str)> = [
         ("title", meta.name.as_deref()),
         ("password", meta.password.as_deref()),
