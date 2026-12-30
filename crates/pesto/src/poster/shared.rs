@@ -9,6 +9,7 @@ use crate::progress::{ProgressEvent, ProgressSender};
 use crate::resume::ResumeState;
 
 use super::outcome::{FailedTask, PostedSegment};
+use super::verdict::AccountVerdict;
 
 pub(super) struct Shared {
     pub(super) config: Config,
@@ -21,6 +22,8 @@ pub(super) struct Shared {
     /// Progress channel; `None` keeps the poster silent (library default).
     pub(super) events: Option<ProgressSender>,
     pub(super) cancelled: Arc<AtomicBool>,
+    /// Ends the run when every server refuses the account.
+    pub(super) verdict: AccountVerdict,
     /// Mirrors an external pause flag (see `post_files_inner`'s
     /// `external_pause`). Checked by `worker()` at the same segment-batch
     /// boundary as `cancelled`; unlike `cancelled` this can flip back to

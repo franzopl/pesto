@@ -132,6 +132,10 @@ pesto --config
 pesto movie.mkv
 ```
 
+The wizard tests the server, the login and the posting permission before it saves (nothing is
+posted), and asks whether your posts should be indexable (real names) or obfuscated (random names).
+`pesto --test-config` repeats the test at any time, and lists the hooks that will run.
+
 The wizard writes `~/.config/pesto/config.toml` (or `$XDG_CONFIG_HOME/pesto/config.toml`).
 `pesto` loads it automatically on every subsequent run, so you only need to configure
 the server once. On Linux and macOS only your user can read the file, as it holds the server
@@ -1145,12 +1149,13 @@ picked up automatically — no config change needed.
 | Flag | Config key | Default | Description |
 |------|-----------|---------|-------------|
 | `-c`, `--config [PATH]` | — | auto | Load a TOML config; with no value, run the setup wizard |
+| `--test-config` | — | off | Log in to every configured server and check that the account may post, without posting; exits non-zero on failure |
 | `--update` | — | — | Download and install the latest release binary for this platform, then exit |
 | **Connection** | | | |
 | `--host <HOST>` | `server.host` | — | NNTP server hostname |
 | `--port <PORT>` | `server.port` | `563` | NNTP server port |
 | `--no-ssl` | `server.ssl` | TLS on | Disable TLS (plaintext) |
-| `--connections <N>` | `server.connections` | `4` | Parallel NNTP connections |
+| `--connections <N>` | `server.connections` | `10` | Parallel NNTP connections |
 | `--retry-delay <SECS>` | `server.retry_delay` | `1` | Seconds between retries |
 | `--username <USER>` | `auth.username` | — | NNTP username |
 | `--auth-password <PASS>` | `auth.password` | — | NNTP password |

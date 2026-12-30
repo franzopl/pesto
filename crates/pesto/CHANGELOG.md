@@ -12,13 +12,23 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+### Added
+- `pesto --test-config` logs in to every configured server and checks that the account may post, without posting. It also lists the hooks that will run and missing tools, and exits non-zero when a server fails.
+- The `pesto --config` wizard runs the same test before saving. When it fails, the settings can be corrected, with the previous answers as defaults, or kept untested.
+- The wizard asks whether posts should be indexable (`obfuscate = "none"`) or obfuscated (`obfuscate = "article"`), and ends with a summary of the server, hooks and missing tools.
+
 ### Changed
+- The wizard asks fewer questions. `From` and the PAR2 percentage keep their defaults and can be edited in `config.toml`, TLS is only asked for ports other than 563, 443 and 119, and cross-posting is typed as `group.a+group.b`.
+- The default number of connections is 10 (was 4, while the wizard suggested 10). Set `connections` if your provider allows fewer.
+- A run stops at once, with a single reason, when every server refuses the login or posting. Before, each article went through all its retries and was reported separately. Connection-limit errors are still retried.
 - `--obfuscate=article` is now a supported mode, listed in `--help`. It changes the yEnc name in every article, so indexers that assemble files by yEnc name, which works under `full`, have nothing to group by.
 - A bare `--obfuscate` now means `article` instead of `full`. Pass `--obfuscate=full` for the previous behavior; `obfuscate = "full"` in `config.toml` is unaffected.
 - `--obfuscate=article` with `--compress` gives the archive a random name in the `.nzb` and in PAR2, as `light` does, instead of the release name. Payload names are restored on extraction.
 - `--config <PATH>` pointing to a file other than the default one no longer runs the scripts in `~/.config/pesto/hooks/` and `~/.config/pesto/pre-hooks/`, so a test run cannot reach the indexers set up there. Set `no_hooks = false` under `[output]` in that file to run them. `--pre-hook`, `--post-hook` and their config values are unaffected.
 
 ### Fixed
+- Cancelling the upload of a file larger than 8 MiB could stall until a second Ctrl-C or the forced-stop deadline, because the task reading ahead was never released.
+- Disabled scripts in `~/.config/pesto/pre-hooks/` (`.bak`, `.old`, `.off`, `.disabled`) no longer run, as was already the case for `hooks/`.
 - The `pesto --config` wizard checks each answer and asks again instead of writing a config that does not load, such as `port = abc`. `yes` and `no` are understood: before, `no` to TLS kept it on and `yes` to `.nfo` turned it off. A pasted URL is reduced to its hostname, and port 119 defaults to no TLS.
 - The wizard stops when its input is closed (`docker run` without `-it`, Ctrl-D) instead of repeating the question forever or accepting the remaining defaults.
 - The wizard no longer shows the password while it is typed, writes `config.toml` readable only by the current user (mode 0600 on Unix), and keeps the replaced config as `config.toml.bak`. Existing files keep their permissions until rewritten: `chmod 600 ~/.config/pesto/config.toml`.

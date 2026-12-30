@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use pesto::config::{self, Config, FileConfig};
 use pesto::logging;
+use pesto::ui::setup_report::{server_label, setup_report};
 use tracing::info;
 
 use super::batch::{derive_season_nzb_path, release_label, run_batch};
@@ -29,6 +30,10 @@ pub(super) async fn run(tuning: pesto::memory::ThreadTuning) -> Result<()> {
 
     if cli.update {
         return pesto::update::run().await;
+    }
+
+    if cli.test_config {
+        return test_config(&cli).await;
     }
 
     // Keep the temporary file alive until mode dispatch completes.
@@ -61,20 +66,7 @@ pub(super) async fn run(tuning: pesto::memory::ThreadTuning) -> Result<()> {
         eprintln!("{notice}");
     }
 
-    let (mut file_config, nzb_default) = load_file_config(&cli)?;
-    if let Some(Some(path)) = &cli.config {
-        let default_path = config::default_config_path();
-        if skips_directory_hooks(path, default_path.as_deref(), file_config.output.no_hooks) {
-            file_config.output.no_hooks = Some(true);
-            if !cli.no_hooks && has_directory_hooks() {
-                eprintln!(
-                    "note: hook directories skipped because --config points to another file; \
-                     set `no_hooks = false` under [output] in {} to run them",
-                    path.display()
-                );
-            }
-        }
-    }
+    let (file_config, nzb_default) = load_file_config(&cli)?;
     let nzb_default = nzb_default.or_else(|| file_config.output.nzb.clone());
     // Read before `file_config` is consumed by `Config::resolve`.
     let session_log_enabled = !cli.no_session_log && file_config.output.session_log.unwrap_or(true);
@@ -274,7 +266,19 @@ fn has_directory_hooks() -> bool {
 
 fn load_file_config(cli: &Cli) -> Result<(FileConfig, Option<String>)> {
     if let Some(Some(path)) = &cli.config {
-        return Ok((FileConfig::load(path)?, None));
+        let mut file_config = FileConfig::load(path)?;
+        let default_path = config::default_config_path();
+        if skips_directory_hooks(path, default_path.as_deref(), file_config.output.no_hooks) {
+            file_config.output.no_hooks = Some(true);
+            if !cli.no_hooks && has_directory_hooks() {
+                eprintln!(
+                    "note: hook directories skipped because --config points to another file; \
+                     set `no_hooks = false` under [output] in {} to run them",
+                    path.display()
+                );
+            }
+        }
+        return Ok((file_config, None));
     }
 
     let default_path = config::default_config_path();
@@ -299,6 +303,33 @@ fn load_file_config(cli: &Cli) -> Result<(FileConfig, Option<String>)> {
         ),
     }
     Ok((FileConfig::default(), None))
+}
+
+/// `--test-config`: try every configured server and describe the config.
+async fn test_config(cli: &Cli) -> Result<()> {
+    let (file_config, _) = load_file_config(cli)?;
+    let config = Config::resolve(file_config, cli.overrides())?;
+
+    let mut failed = 0;
+    for server in config.all_servers() {
+        let label = server_label(&server);
+        match pesto::nntp::check_posting(&server).await {
+            Ok(()) => println!("OK      {label}: logged in, and this account can post"),
+            Err(error) => {
+                failed += 1;
+                println!("FAILED  {label}: {error:#}");
+            }
+        }
+    }
+    println!();
+    let hooks_root = config::config_dir();
+    for line in setup_report(&config, hooks_root.as_deref(), |tool| {
+        pesto::compress::find_binary(tool).is_some()
+    }) {
+        println!("{line}");
+    }
+    anyhow::ensure!(failed == 0, "{failed} server(s) failed the test");
+    Ok(())
 }
 
 fn cleanup_mode(cli: &Cli) -> Result<CleanupMode> {
@@ -427,6 +458,7 @@ fn print_welcome() {
     println!("Getting started:");
     println!("  pesto <PATH>...     post files or directories to Usenet");
     println!("  pesto --config      create your config with a guided wizard");
+    println!("  pesto --test-config check the login and posting permission");
     println!("  pesto --help        show every option in detail\n");
 
     match (&cfg, cfg_exists) {

@@ -114,7 +114,7 @@ pub fn run_hooks(config: &Config, ctx: &HookContext) -> Vec<String> {
 
     if let Some(hooks_dir) = &hooks_dir {
         if hooks_dir.is_dir() {
-            let scripts = sorted_executables(hooks_dir);
+            let scripts = directory_scripts(hooks_dir);
             if !scripts.is_empty() {
                 let summary = format!(
                     "discovered {} hook script(s) in {}; running in alphabetical order",
@@ -203,7 +203,7 @@ pub fn list_hook_scripts() -> Vec<PathBuf> {
     crate::config::config_dir()
         .map(|d| d.join("hooks"))
         .filter(|d| d.is_dir())
-        .map(|d| sorted_executables(&d))
+        .map(|d| directory_scripts(&d))
         .unwrap_or_default()
 }
 
@@ -356,7 +356,8 @@ fn run_command(mut cmd: Command) -> Result<String, String> {
     }
 }
 
-fn sorted_executables(dir: &Path) -> Vec<PathBuf> {
+/// Scripts in `dir` that run automatically, in execution order.
+pub fn directory_scripts(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return vec![];
     };

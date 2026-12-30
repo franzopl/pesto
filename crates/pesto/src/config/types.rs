@@ -11,8 +11,8 @@ use super::obfuscation::ObfuscateMode;
 
 /// Default NNTP-over-TLS port.
 pub const DEFAULT_PORT: u16 = 563;
-/// Default number of parallel connections.
-pub const DEFAULT_CONNECTIONS: usize = 4;
+/// Default number of parallel connections, also offered by the setup wizard.
+pub const DEFAULT_CONNECTIONS: usize = 10;
 /// Default keepalive interval in seconds. Send `MODE READER` on idle connections
 /// every this many seconds to prevent the server from closing them silently.
 /// Set to 0 to disable.

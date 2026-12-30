@@ -35,6 +35,7 @@ EXAMPLES:
   pesto movie.mkv                 post one file using the saved config
   pesto ./Season01/               post a whole directory, structure preserved
   pesto --config                  create the config file with a guided wizard
+  pesto --test-config             check the login and posting permission
   pesto --out up.nzb a.bin b.bin  post two files and write an .nzb
   pesto --par2 15 movie.mkv       post with 15% PAR2 recovery data
   pesto --dry-run movie.mkv       encode only, never touch the network
@@ -65,6 +66,11 @@ pub(super) struct Cli {
     #[arg(short, long, value_name = "PATH", num_args = 0..=1)]
     pub(super) config: Option<Option<PathBuf>>,
 
+    /// Load the config, connect to every server, log in and check that the
+    /// account may post, then exit. Nothing is posted and no hook runs.
+    #[arg(long, conflicts_with_all = ["files", "watch", "merge_season", "update"])]
+    pub(super) test_config: bool,
+
     /// Download the latest pesto-v* release from GitHub for this platform,
     /// verify its checksum, and replace the running binary with it. Exits
     /// without touching anything else (no upload, no config load).
@@ -83,7 +89,7 @@ pub(super) struct Cli {
     #[arg(long)]
     no_ssl: bool,
 
-    /// Number of parallel connections [config: server.connections, default 4].
+    /// Number of parallel connections [config: server.connections, default 10].
     #[arg(short = 'n', long, value_name = "N")]
     connections: Option<usize>,
 

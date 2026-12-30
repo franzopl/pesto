@@ -53,6 +53,7 @@ pub use result::repost_failed_tasks;
 mod shared;
 use shared::Shared;
 mod task;
+mod verdict;
 use task::{PostTask, TaskDispatcher};
 mod worker;
 
@@ -407,6 +408,7 @@ async fn post_data_files(
         let mut i: u32 = 0;
         for (idx, &(offset, len)) in segments.iter().enumerate() {
             if shared.cancelled.load(Ordering::Relaxed) {
+                drop(read_rx); // or a reader waiting to send never ends
                 if let Some(handle) = reader_handle {
                     let _ = handle.await;
                 }
@@ -443,6 +445,7 @@ async fn post_data_files(
                 .await
                 .is_err()
             {
+                drop(read_rx); // or a reader waiting to send never ends
                 if let Some(handle) = reader_handle {
                     let _ = handle.await;
                 }

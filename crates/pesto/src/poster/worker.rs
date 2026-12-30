@@ -406,9 +406,19 @@ pub(super) async fn worker(
             let mut transient_attempts = 0u64;
 
             for attempt in 1..=max_attempts {
+                if shared.verdict.stopped() {
+                    break;
+                }
+                let server = slot.server_idx();
                 let conn = match slot.ensure_connected().await {
-                    Ok(c) => c,
+                    Ok(c) => {
+                        shared.verdict.logged_in(server);
+                        c
+                    }
                     Err(e) => {
+                        if shared.verdict.login_failed(server, &e) {
+                            break;
+                        }
                         last_err = format!("{e:#}");
                         warn!(segment = %p.message_id, attempt, max_attempts,
                               error = %last_err, "connection failed; will retry");
@@ -424,6 +434,7 @@ pub(super) async fn worker(
                 let t_post = Instant::now();
                 match conn.post_parts(&p.headers, &p.encoded.body).await {
                     Ok(returned_id) => {
+                        shared.verdict.posted(server);
                         // Some servers substitute their own Message-ID at
                         // accept time and echo it back in the 240 response
                         // instead of the one we sent — nyuu has handled this
@@ -462,6 +473,10 @@ pub(super) async fn worker(
                         break;
                     }
                     Err(e) => {
+                        if shared.verdict.post_failed(server, &e) {
+                            slot.invalidate("post_err");
+                            break;
+                        }
                         last_err = format!("{e:#}");
                         warn!(segment = %p.message_id, attempt, max_attempts,
                               error = %last_err, "post failed; rotating server");
@@ -476,6 +491,11 @@ pub(super) async fn worker(
                 if attempt < max_attempts {
                     tokio::time::sleep(slot.retry_delay()).await;
                 }
+            }
+
+            if !posted && shared.verdict.stopped() {
+                shared.cancelled.store(true, Ordering::Relaxed);
+                break 'worker;
             }
 
             if posted && transient_attempts > 0 {
@@ -516,10 +536,20 @@ pub(super) async fn worker(
             'pipeline: for attempt in 1..=max_attempts {
                 // `(needs_invalidate, error_message)` — conn is dropped when
                 // the labeled block expression completes.
+                if shared.verdict.stopped() {
+                    break;
+                }
+                let server = slot.server_idx();
                 let (needs_invalidate, pipe_err) = 'use_conn: {
                     let conn = match slot.ensure_connected().await {
-                        Ok(c) => c,
+                        Ok(c) => {
+                            shared.verdict.logged_in(server);
+                            c
+                        }
                         Err(e) => {
+                            if shared.verdict.login_failed(server, &e) {
+                                break 'pipeline;
+                            }
                             warn!(attempt, max_attempts, error = %e,
                                   "connection failed during pipeline; will retry");
                             shared.total_retries.fetch_add(1, Ordering::Relaxed);
@@ -551,6 +581,7 @@ pub(super) async fn worker(
                     for (i, result) in pipe_results.iter_mut().enumerate() {
                         match conn.read_post_response().await {
                             Ok(returned_id) => {
+                                shared.verdict.posted(server);
                                 // See the sequential path above for why: some
                                 // servers substitute their own Message-ID at
                                 // accept time.
@@ -568,6 +599,7 @@ pub(super) async fn worker(
                                 *result = Ok(());
                             }
                             Err(e) => {
+                                shared.verdict.post_failed(server, &e);
                                 *result = Err(format!("{e:#}"));
                                 fail_at = Some((i + 1, format!("{e:#}")));
                                 break;
@@ -606,6 +638,11 @@ pub(super) async fn worker(
 
                 pipeline_ok = true;
                 break;
+            }
+
+            if !pipeline_ok && shared.verdict.stopped() {
+                shared.cancelled.store(true, Ordering::Relaxed);
+                break 'worker;
             }
 
             if pipeline_ok && pipeline_retried {
