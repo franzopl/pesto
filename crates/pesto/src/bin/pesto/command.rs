@@ -61,7 +61,20 @@ pub(super) async fn run(tuning: pesto::memory::ThreadTuning) -> Result<()> {
         eprintln!("{notice}");
     }
 
-    let (file_config, nzb_default) = load_file_config(&cli)?;
+    let (mut file_config, nzb_default) = load_file_config(&cli)?;
+    if let Some(Some(path)) = &cli.config {
+        let default_path = config::default_config_path();
+        if skips_directory_hooks(path, default_path.as_deref(), file_config.output.no_hooks) {
+            file_config.output.no_hooks = Some(true);
+            if !cli.no_hooks && has_directory_hooks() {
+                eprintln!(
+                    "note: hook directories skipped because --config points to another file; \
+                     set `no_hooks = false` under [output] in {} to run them",
+                    path.display()
+                );
+            }
+        }
+    }
     let nzb_default = nzb_default.or_else(|| file_config.output.nzb.clone());
     // Read before `file_config` is consumed by `Config::resolve`.
     let session_log_enabled = !cli.no_session_log && file_config.output.session_log.unwrap_or(true);
@@ -228,6 +241,35 @@ fn run_merge_command(cli: &Cli, dir: &Path) -> Result<()> {
         })
     });
     run_merge_season(dir, nzb_title, nzb_tags)
+}
+
+/// Whether the scripts in `~/.config/pesto/{hooks,pre-hooks}/` stay off for a
+/// run using `--config <path>`.
+///
+/// They belong to the default config. A run pointed at another file (a test
+/// server, a second account) must not send its result to the indexers set up
+/// there, unless that file opts in with an explicit `no_hooks = false`.
+fn skips_directory_hooks(
+    path: &Path,
+    default_path: Option<&Path>,
+    file_no_hooks: Option<bool>,
+) -> bool {
+    let is_default = default_path.is_some_and(|default| {
+        match (std::fs::canonicalize(path), std::fs::canonicalize(default)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => path == default,
+        }
+    });
+    file_no_hooks.is_none() && !is_default
+}
+
+/// Whether either hook directory holds anything, i.e. skipping them matters.
+fn has_directory_hooks() -> bool {
+    config::config_dir().is_some_and(|dir| {
+        ["hooks", "pre-hooks"].iter().any(|name| {
+            std::fs::read_dir(dir.join(name)).is_ok_and(|mut entries| entries.next().is_some())
+        })
+    })
 }
 
 fn load_file_config(cli: &Cli) -> Result<(FileConfig, Option<String>)> {
@@ -397,5 +439,27 @@ fn print_welcome() {
             "Set $HOME or $XDG_CONFIG_HOME so pesto can locate a config file,\n\
              or pass every setting as a flag (see `pesto --help`)."
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_hooks_follow_the_default_config_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("config.toml");
+        let other = tmp.path().join("test.toml");
+        std::fs::write(&default, "").unwrap();
+        std::fs::write(&other, "").unwrap();
+
+        assert!(skips_directory_hooks(&other, Some(&default), None));
+        assert!(skips_directory_hooks(&other, None, None));
+        // Naming the default config explicitly changes nothing.
+        assert!(!skips_directory_hooks(&default, Some(&default), None));
+        // The file's own setting wins, in either direction.
+        assert!(!skips_directory_hooks(&other, Some(&default), Some(false)));
+        assert!(!skips_directory_hooks(&other, Some(&default), Some(true)));
     }
 }

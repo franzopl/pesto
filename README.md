@@ -524,7 +524,7 @@ uploading. The archive is created in a temporary directory and deleted after pos
 |--------|------|-------|
 | 7z (default) | `--compress` or `--compress=7z` | Store mode (no recompression); with password: encrypts headers too |
 | ZIP | `--compress=zip` | Standard ZIP; password does not encrypt file names |
-| RAR | `--compress=rar` | Requires `rar` binary in `PATH`; with password: header encryption |
+| RAR | `--compress=rar` | Requires `rar` binary in `PATH`; with password: header encryption. SABnzbd can extract it while downloading (Direct Unpack), which it does not do for 7z or ZIP |
 
 ### Open archive (no password)
 
@@ -1053,7 +1053,7 @@ pesto --dry-run --par2 15 ./MyShow.S01/
 ### Custom NZB metadata
 
 ```bash
-# Set the display name shown in NZBGet / SABnzbd
+# Set the display name stored in the .nzb
 pesto --nzb-title "My Movie (2024)" movie.mkv
 
 # Set a category and extraction password
@@ -1074,8 +1074,9 @@ These values are written as `<meta>` elements in the `.nzb`:
 <meta type="tag">dts</meta>
 ```
 
-`--nzb-title` maps to `<meta type="title">` — SABnzbd's documented meta type for a
-human-readable NZB name; plain `<meta type="name">` isn't part of the NZB 1.1 spec.
+`--nzb-title` maps to `<meta type="title">`; plain `<meta type="name">` isn't part of
+the NZB 1.1 spec. The title is informational: SABnzbd ignores it and names the job
+after the `.nzb` file, so use `--out "My Movie (2024).nzb"` to choose the name shown there.
 `--nzb-name` is a deprecated alias, still accepted with a warning.
 
 `--nzb-tag` can be repeated; each occurrence produces one `<meta type="tag">`.
@@ -1150,6 +1151,11 @@ run, set it once in `config.toml`:
 [output]
 no_hooks = true
 ```
+
+The hook directories belong to the default config. When `--config <PATH>` names
+another file, their scripts are skipped, so a test run cannot reach your
+indexers by accident. To run them with that config too, set `no_hooks = false`
+in it.
 
 ### Pre-upload hook
 

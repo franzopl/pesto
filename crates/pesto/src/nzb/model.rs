@@ -4,13 +4,13 @@ use crate::poster::PostedSegment;
 
 /// NZB `<head>` metadata fields emitted as `<meta type="...">` elements.
 ///
-/// All fields are optional. NZBGet and SABnzbd recognise `title`, `password`
-/// and `category` natively; other values are ignored by those clients but
-/// kept in the XML for informational use.
+/// All fields are optional. SABnzbd acts on `password` and `category`; it
+/// ignores `title` and the other values written here, which are kept in the
+/// XML for indexers and other tools.
 #[derive(Debug, Default, Clone)]
 pub struct NzbMeta {
-    /// Friendly display name for the download (`<meta type="title">`,
-    /// SABnzbd's documented meta type for a human-readable NZB name).
+    /// Friendly display name for the download (`<meta type="title">`).
+    /// SABnzbd does not use it: the job is named after the `.nzb` file.
     pub name: Option<String>,
     /// Extraction password (`<meta type="password">`).
     /// Set this from the archive password when `--nzb-password` is absent.

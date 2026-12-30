@@ -12,7 +12,12 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+### Changed
+- `--config <PATH>` pointing to a file other than the default one no longer runs the scripts in `~/.config/pesto/hooks/` and `~/.config/pesto/pre-hooks/`, so a test run cannot reach the indexers set up there. Set `no_hooks = false` under `[output]` in that file to run them. `--pre-hook`, `--post-hook` and their config values are unaffected.
+
 ### Fixed
+- Two uploads of the same release name within one second no longer replace the first upload's `.nzb` with the second's. Overwriting an existing `--out` file also no longer changes the archived copy of the earlier upload.
+- `--nzb-title` documentation: SABnzbd ignores the title and names the job after the `.nzb` file.
 - `pesto::yenc::decode_part` reads the `=ypart` line and `pcrc32=` of single-article files instead of decoding `=ypart` as data. Affects library users such as `penne`; posting is unchanged.
 
 ## [0.12.2] — 2026-12-24
