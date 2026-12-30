@@ -1,85 +1,132 @@
-use crate::config;
-use anyhow::{Context, Result};
-use std::io::{self, Write};
+//! Interactive `pesto --config` setup wizard.
+//!
+//! Every answer is checked as it is typed and asked again when it is not
+//! usable, so the file written at the end always loads. Prompts go through
+//! [`Prompter`] so tests can feed answers without a terminal.
+
+use std::io::{self, BufRead, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+
+use crate::config::{self, FileConfig};
 
 /// Run the interactive setup wizard.
 pub fn run() -> Result<()> {
     let path = config::default_config_path()
         .context("cannot locate a config directory: set $HOME or $XDG_CONFIG_HOME")?;
+    let stdin = io::stdin();
+    let hide_secrets = stdin.is_terminal();
+    let mut prompter = Prompter {
+        input: stdin.lock(),
+        output: io::stdout(),
+        hide_secrets,
+    };
+    run_at(&path, &mut prompter)
+}
 
-    println!("pesto setup — answer a few questions to create your config.");
-    println!("Press Enter to accept the [default] shown in brackets.\n");
+fn run_at<R: BufRead, W: Write>(path: &Path, p: &mut Prompter<R, W>) -> Result<()> {
+    p.say("pesto setup — answer a few questions to create your config.")?;
+    p.say("Press Enter to accept the [default] shown in brackets.\n")?;
 
-    if path.exists() {
-        let overwrite = ask("Config already exists; overwrite it? (y/N)", "n")?;
-        if !overwrite.eq_ignore_ascii_case("y") {
-            println!("Aborted; existing config kept.");
-            return Ok(());
-        }
+    let exists = path.exists();
+    if exists
+        && !p.yes_no(
+            "Config already exists; replace it? A backup is kept.",
+            false,
+        )?
+    {
+        p.say("Aborted; existing config kept.")?;
+        return Ok(());
     }
 
-    let host = ask_required("NNTP server hostname")?;
-    let port = ask("Server port", "563")?;
-    let ssl = ask("Use TLS? (Y/n)", "y")?;
-    let ssl = !ssl.eq_ignore_ascii_case("n");
-    let connections = ask("Parallel connections", "10")?;
-    let username = ask("Username (blank for none)", "")?;
+    let toml = ask_config(p)?;
+    // The answers were validated one by one; this guards the file as a whole.
+    toml::from_str::<FileConfig>(&toml).context("the generated config is invalid")?;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating config directory `{}`", parent.display()))?;
+    }
+    if exists {
+        let backup = back_up(path)
+            .with_context(|| format!("backing up the existing config `{}`", path.display()))?;
+        p.say(&format!("\nPrevious config saved as {}", backup.display()))?;
+    }
+    write_private(path, toml.as_bytes())
+        .with_context(|| format!("writing config file `{}`", path.display()))?;
+
+    p.say(&format!("\nWrote {}", path.display()))?;
+    p.say("pesto will load it automatically. Post a file with: pesto <FILE>")
+}
+
+/// Ask every question and return the resulting `config.toml` text.
+fn ask_config<R: BufRead, W: Write>(p: &mut Prompter<R, W>) -> Result<String> {
+    let (host, pasted_port) = p.ask_valid("NNTP server hostname", "", parse_host)?;
+    let port: u16 = p.ask_valid(
+        "Server port",
+        &pasted_port.unwrap_or(563).to_string(),
+        |raw| at_least_one(raw, "a port number between 1 and 65535"),
+    )?;
+    // 119 is the plaintext port; TLS there only produces a handshake error.
+    let ssl = p.yes_no("Use TLS?", port != 119)?;
+    let connections: u16 = p.ask_valid("Parallel connections", "10", |raw| {
+        at_least_one(raw, "a number of 1 or more")
+    })?;
+    let username = p.ask("Username (blank for none)", "")?;
     let password = if username.is_empty() {
         String::new()
     } else {
-        ask("Password", "")?
+        p.secret("Password")?
     };
-    let groups = ask("Newsgroups (comma-separated)", "alt.binaries.test")?;
-    let group_count = groups.split(',').filter(|g| !g.trim().is_empty()).count();
-    let cross_post = if group_count > 1 {
-        let ans = ask(
+    let groups = p.ask_valid(
+        "Newsgroups (comma-separated)",
+        "alt.binaries.test",
+        parse_groups,
+    )?;
+    let cross_post = groups.len() > 1
+        && p.yes_no(
             "Cross-post to all of them together on every run, instead of rotating \
-             through them at random? (y/N)",
-            "n",
+             through them at random?",
+            false,
         )?;
-        ans.eq_ignore_ascii_case("y")
-    } else {
-        false
-    };
-    let from = ask("From header (blank = random identity per run)", "")?;
-    let par2 = ask("PAR2 recovery percentage (0 disables)", "10")?;
+    let from = p.ask("From header (blank = random identity per run)", "")?;
+    let par2: u8 = p.ask_valid("PAR2 recovery percentage (0 disables)", "10", |raw| {
+        raw.trim_end_matches('%')
+            .trim_end()
+            .parse()
+            .ok()
+            .filter(|percent| *percent <= 100)
+            .ok_or_else(|| "enter a percentage between 0 and 100".to_string())
+    })?;
 
-    println!("\n── Output ──────────────────────────────────────────────────────────────────");
-    println!("By default, pesto places the .nzb next to the uploaded file.");
-    println!("Leave blank to keep that default, or enter a directory path to always");
-    println!("save .nzb files there (e.g. ~/nzbs).");
-    let nzb_dir = ask("NZB output directory (blank = next to uploaded file)", "")?;
-    let nfo = ask("Generate .nfo file alongside the .nzb? (Y/n)", "y")?;
-    let nfo = nfo.eq_ignore_ascii_case("y");
+    p.say("\n── Output ──────────────────────────────────────────────────────────────────")?;
+    p.say("By default, pesto places the .nzb next to the uploaded file.")?;
+    p.say("Leave blank to keep that default, or enter a directory path to always")?;
+    p.say("save .nzb files there (e.g. ~/nzbs).")?;
+    let nzb_dir = p.ask("NZB output directory (blank = next to uploaded file)", "")?;
+    let nfo = p.yes_no("Generate .nfo file alongside the .nzb?", true)?;
 
-    let mut toml = String::new();
-    toml.push_str("# pesto configuration — generated by `pesto --config`.\n\n");
+    let mut toml = String::from("# pesto configuration — generated by `pesto --config`.\n\n");
     toml.push_str("[server]\n");
-    toml.push_str(&format!("host = \"{}\"\n", esc(&host)));
-    toml.push_str(&format!("port = {}\n", port.trim()));
+    toml.push_str(&format!("host = {}\n", quoted(&host)));
+    toml.push_str(&format!("port = {port}\n"));
     toml.push_str(&format!("ssl = {ssl}\n"));
-    toml.push_str(&format!("connections = {}\n", connections.trim()));
-    toml.push('\n');
+    toml.push_str(&format!("connections = {connections}\n\n"));
 
     if !username.is_empty() {
         toml.push_str("[auth]\n");
-        toml.push_str(&format!("username = \"{}\"\n", esc(&username)));
-        toml.push_str(&format!("password = \"{}\"\n\n", esc(&password)));
+        toml.push_str(&format!("username = {}\n", quoted(&username)));
+        toml.push_str(&format!("password = {}\n\n", quoted(&password)));
     }
 
     toml.push_str("[posting]\n");
     let group_list = if cross_post {
-        let target = groups
-            .split(',')
-            .map(str::trim)
-            .filter(|g| !g.is_empty())
-            .collect::<Vec<_>>()
-            .join("+");
-        format!("\"{}\"", esc(&target))
+        quoted(&groups.join("+"))
     } else {
         groups
-            .split(',')
-            .map(|g| format!("\"{}\"", esc(g.trim())))
+            .iter()
+            .map(|group| quoted(group))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -87,64 +134,189 @@ pub fn run() -> Result<()> {
     if from.is_empty() {
         toml.push_str("# from omitted: each run posts under a random identity.\n");
     } else {
-        toml.push_str(&format!("from = \"{}\"\n", esc(&from)));
+        toml.push_str(&format!("from = {}\n", quoted(&from)));
     }
-    toml.push_str(&format!("par2 = {}\n", par2.trim()));
-    toml.push('\n');
+    toml.push_str(&format!("par2 = {par2}\n\n"));
 
     toml.push_str("[output]\n");
     if nzb_dir.is_empty() {
         toml.push_str("# nzb_dir omitted: .nzb is placed next to the uploaded file.\n");
     } else {
-        toml.push_str(&format!("nzb_dir = \"{}\"\n", esc(&nzb_dir)));
+        toml.push_str(&format!("nzb_dir = {}\n", quoted(&nzb_dir)));
     }
-    if nfo {
-        toml.push_str("nfo = true\n");
-    } else {
-        toml.push_str("# nfo = false\n");
+    toml.push_str(&format!("nfo = {nfo}\n"));
+    Ok(toml)
+}
+
+struct Prompter<R, W> {
+    input: R,
+    output: W,
+    /// Read secrets from the terminal with echo off instead of from `input`.
+    hide_secrets: bool,
+}
+
+impl<R: BufRead, W: Write> Prompter<R, W> {
+    fn say(&mut self, text: &str) -> Result<()> {
+        writeln!(self.output, "{text}").context("writing to the terminal")
     }
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("creating config directory `{}`", parent.display()))?;
+    fn prompt(&mut self, prompt: &str) -> Result<()> {
+        write!(self.output, "{prompt}: ")
+            .and_then(|()| self.output.flush())
+            .context("writing to the terminal")
     }
-    std::fs::write(&path, toml)
-        .with_context(|| format!("writing config file `{}`", path.display()))?;
 
-    println!("\nWrote {}", path.display());
-    println!("pesto will load it automatically. Post a file with: pesto <FILE>");
+    /// One trimmed line. End of input is an error, never an empty answer:
+    /// otherwise a closed stdin (`docker run` without `-it`, Ctrl-D) would
+    /// repeat a required question forever or accept every remaining default.
+    fn line(&mut self) -> Result<String> {
+        let mut line = String::new();
+        let read = self
+            .input
+            .read_line(&mut line)
+            .context("reading from stdin")?;
+        if read == 0 {
+            bail!(
+                "input ended before the setup was finished; no config was written. \
+                 Run `pesto --config` in an interactive terminal"
+            );
+        }
+        Ok(line.trim().to_string())
+    }
+
+    fn ask(&mut self, label: &str, default: &str) -> Result<String> {
+        if default.is_empty() {
+            self.prompt(label)?;
+        } else {
+            self.prompt(&format!("{label} [{default}]"))?;
+        }
+        let answer = self.line()?;
+        Ok(if answer.is_empty() {
+            default.to_string()
+        } else {
+            answer
+        })
+    }
+
+    /// Ask until `parse` accepts the answer, showing why it did not.
+    fn ask_valid<T>(
+        &mut self,
+        label: &str,
+        default: &str,
+        parse: impl Fn(&str) -> Result<T, String>,
+    ) -> Result<T> {
+        loop {
+            match parse(&self.ask(label, default)?) {
+                Ok(value) => return Ok(value),
+                Err(reason) => self.say(&format!("  ({reason})"))?,
+            }
+        }
+    }
+
+    fn yes_no(&mut self, label: &str, default: bool) -> Result<bool> {
+        let choices = if default { "Y/n" } else { "y/N" };
+        loop {
+            self.prompt(&format!("{label} [{choices}]"))?;
+            match self.line()?.to_ascii_lowercase().as_str() {
+                "" => return Ok(default),
+                "y" | "yes" => return Ok(true),
+                "n" | "no" => return Ok(false),
+                _ => self.say("  (answer y or n)")?,
+            }
+        }
+    }
+
+    fn secret(&mut self, label: &str) -> Result<String> {
+        if !self.hide_secrets {
+            return self.ask(label, "");
+        }
+        self.prompt(&format!("{label} (not shown)"))?;
+        let secret = rpassword::read_password().context("reading the password")?;
+        Ok(secret.trim().to_string())
+    }
+}
+
+/// Accept a bare hostname, or take it out of a pasted URL such as
+/// `nntps://news.example.com:563/`, along with the port if it has one.
+fn parse_host(raw: &str) -> Result<(String, Option<u16>), String> {
+    let rest = raw.split_once("://").map_or(raw, |(_, rest)| rest);
+    let rest = rest.split('/').next().unwrap_or_default();
+    let (host, port) = match rest.split_once(':') {
+        // More than one colon is an IPv6 address, not `host:port`.
+        Some((host, port)) if !port.contains(':') => {
+            let port = at_least_one(port, "the port after ':' must be between 1 and 65535")?;
+            (host, Some(port))
+        }
+        _ => (rest, None),
+    };
+    if host.is_empty() {
+        return Err("required — enter a hostname such as news.example.com".to_string());
+    }
+    if host.contains(|c: char| c.is_whitespace() || c == '@') {
+        return Err("enter only the hostname, such as news.example.com".to_string());
+    }
+    Ok((host.to_string(), port))
+}
+
+fn at_least_one(raw: &str, expected: &str) -> Result<u16, String> {
+    raw.parse()
+        .ok()
+        .filter(|number| *number > 0)
+        .ok_or_else(|| format!("enter {expected}"))
+}
+
+fn parse_groups(raw: &str) -> Result<Vec<String>, String> {
+    let groups: Vec<String> = raw
+        .split(',')
+        .map(|group| group.trim().to_string())
+        .filter(|group| !group.is_empty())
+        .collect();
+    if groups.is_empty() {
+        return Err("enter at least one newsgroup".to_string());
+    }
+    if groups.iter().any(|g| g.contains(char::is_whitespace)) {
+        return Err("separate newsgroups with commas, not spaces".to_string());
+    }
+    config::validate_groups(&groups).map_err(|e| e.to_string())?;
+    Ok(groups)
+}
+
+/// `value` as a TOML string, quoted and escaped.
+fn quoted(value: &str) -> String {
+    toml::Value::String(value.to_string()).to_string()
+}
+
+/// Copy `path` to the first free `config.toml.bak`, `config.toml.bak1`, ….
+fn back_up(path: &Path) -> io::Result<PathBuf> {
+    let content = std::fs::read(path)?;
+    let mut n = 0u32;
+    loop {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(".bak");
+        if n > 0 {
+            name.push(n.to_string());
+        }
+        let backup = PathBuf::from(name);
+        // `symlink_metadata` so a dangling symlink also counts as taken.
+        if std::fs::symlink_metadata(&backup).is_err() {
+            write_private(&backup, &content)?;
+            return Ok(backup);
+        }
+        n += 1;
+    }
+}
+
+/// Write `content` to `path` through a temporary file that only the current
+/// user can read (mode 0600 on Unix): the config holds the server password.
+/// A symlinked config keeps its link and has its target replaced.
+fn write_private(path: &Path, content: &[u8]) -> io::Result<()> {
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let dir = target.parent().unwrap_or(Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(content)?;
+    file.persist(&target)?;
     Ok(())
 }
 
-fn ask(label: &str, default: &str) -> Result<String> {
-    if default.is_empty() {
-        print!("{label}: ");
-    } else {
-        print!("{label} [{default}]: ");
-    }
-    io::stdout().flush().ok();
-    let mut line = String::new();
-    io::stdin()
-        .read_line(&mut line)
-        .context("reading from stdin")?;
-    let line = line.trim().to_string();
-    Ok(if line.is_empty() {
-        default.to_string()
-    } else {
-        line
-    })
-}
-
-fn ask_required(label: &str) -> Result<String> {
-    loop {
-        let value = ask(label, "")?;
-        if !value.is_empty() {
-            return Ok(value);
-        }
-        println!("  (required — please enter a value)");
-    }
-}
-
-fn esc(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
-}
+#[cfg(test)]
+mod tests;

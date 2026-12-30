@@ -134,7 +134,8 @@ pesto movie.mkv
 
 The wizard writes `~/.config/pesto/config.toml` (or `$XDG_CONFIG_HOME/pesto/config.toml`).
 `pesto` loads it automatically on every subsequent run, so you only need to configure
-the server once. See [`config.example.toml`](config.example.toml) for all available options.
+the server once. On Linux and macOS only your user can read the file, as it holds the server
+password; running the wizard again keeps the previous one as `config.toml.bak`. See [`config.example.toml`](config.example.toml) for all available options.
 
 ---
 

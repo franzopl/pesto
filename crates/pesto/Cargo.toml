@@ -53,6 +53,7 @@ unicode-width = "0.2"
 bdinfo-rs-core = "=1.0.1"
 self-replace = "1.5.0"
 semver = "1.0.28"
+rpassword = "7"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_System_Console", "Win32_Foundation"] }

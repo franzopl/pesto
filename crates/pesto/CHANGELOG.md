@@ -19,6 +19,9 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 - `--config <PATH>` pointing to a file other than the default one no longer runs the scripts in `~/.config/pesto/hooks/` and `~/.config/pesto/pre-hooks/`, so a test run cannot reach the indexers set up there. Set `no_hooks = false` under `[output]` in that file to run them. `--pre-hook`, `--post-hook` and their config values are unaffected.
 
 ### Fixed
+- The `pesto --config` wizard checks each answer and asks again instead of writing a config that does not load, such as `port = abc`. `yes` and `no` are understood: before, `no` to TLS kept it on and `yes` to `.nfo` turned it off. A pasted URL is reduced to its hostname, and port 119 defaults to no TLS.
+- The wizard stops when its input is closed (`docker run` without `-it`, Ctrl-D) instead of repeating the question forever or accepting the remaining defaults.
+- The wizard no longer shows the password while it is typed, writes `config.toml` readable only by the current user (mode 0600 on Unix), and keeps the replaced config as `config.toml.bak`. Existing files keep their permissions until rewritten: `chmod 600 ~/.config/pesto/config.toml`.
 - Random names are now 24–40 characters long (was 10–30). NZBGet kept shorter names instead of the real one from the `.nzb`, so in the obfuscated modes a file whose first article was missing often could not be repaired despite enough PAR2 data. `light` is not covered: its `.nzb` carries the random name.
 - Two uploads of the same release name within one second no longer replace the first upload's `.nzb` with the second's. Overwriting an existing `--out` file also no longer changes the archived copy of the earlier upload.
 - `--nzb-title` documentation: SABnzbd ignores the title and names the job after the `.nzb` file.
