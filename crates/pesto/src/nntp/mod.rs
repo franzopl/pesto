@@ -6,7 +6,7 @@
 //!
 //! Module map: `protocol` owns dot-stuffing and response framing, `response`
 //! classifies server replies and error hints, `auth` handles AUTHINFO and
-//! proxy checks, `tls` builds the shared rustls client, and `pool` manages
+//! proxy checks, `probe` tests an account without posting, `tls` builds the shared rustls client, and `pool` manages
 //! connection reuse and checkout.
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -22,15 +22,17 @@ use std::time::{Duration, Instant};
 
 mod auth;
 pub mod pool;
+mod probe;
 mod protocol;
 mod response;
 mod tls;
 
 pub(crate) use auth::{proxy_exit_ip, validate_proxy};
+pub use probe::check_posting;
 pub(crate) use protocol::yenc_body_has_leading_dot;
 use protocol::*;
-use response::with_hint;
-pub use response::{classify_error, ErrorHint, Response};
+pub use response::{classify_error, AccountRejected, ErrorHint, Response};
+use response::{post_refused, with_hint};
 use tls::tls_config;
 
 /// Read + write stream, in either plain or TLS form, behind a trait object so
@@ -213,7 +215,7 @@ impl Connection {
     ) -> Result<Option<String>> {
         let resp = self.command("POST").await?;
         if resp.code != 340 {
-            bail!("POST not permitted: {} {}", resp.code, resp.text);
+            return Err(post_refused(&resp));
         }
 
         let mut stuffed_headers = Vec::with_capacity(headers.len() + 4);
@@ -288,11 +290,7 @@ impl Connection {
     pub async fn read_post_response(&mut self) -> Result<Option<String>> {
         let r340 = self.read_response().await?;
         if r340.code != 340 {
-            bail!(
-                "POST not permitted (pipelined): {} {}",
-                r340.code,
-                r340.text
-            );
+            return Err(post_refused(&r340));
         }
         let r240 = self.read_response().await?;
         match r240.code {
@@ -317,7 +315,7 @@ impl Connection {
     pub async fn post(&mut self, article: &[u8]) -> Result<Option<String>> {
         let resp = self.command("POST").await?;
         if resp.code != 340 {
-            bail!("POST not permitted: {} {}", resp.code, resp.text);
+            return Err(post_refused(&resp));
         }
 
         let mut payload = Vec::with_capacity(article.len() + 64);

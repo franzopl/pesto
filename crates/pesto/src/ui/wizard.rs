@@ -2,16 +2,23 @@
 //!
 //! Every answer is checked as it is typed and asked again when it is not
 //! usable, so the file written at the end always loads. Prompts go through
-//! [`Prompter`] so tests can feed answers without a terminal.
+//! [`Prompter`] so tests can feed answers without a terminal, and the
+//! connection test is passed in so they need no server.
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use crate::config::{self, FileConfig};
+use super::setup_report::setup_report;
+use crate::compress::find_binary;
+use crate::config::{self, Config, FileConfig, Overrides, ServerEntry};
 
-/// Run the interactive setup wizard.
+/// Tries the entered server settings; see [`crate::nntp::check_posting`].
+type Check<'a> = &'a mut dyn FnMut(&ServerEntry) -> Result<()>;
+
+/// Run the interactive setup wizard. Must be called from a multi-threaded
+/// tokio runtime, which the connection test uses.
 pub fn run() -> Result<()> {
     let path = config::default_config_path()
         .context("cannot locate a config directory: set $HOME or $XDG_CONFIG_HOME")?;
@@ -22,10 +29,19 @@ pub fn run() -> Result<()> {
         output: io::stdout(),
         hide_secrets,
     };
-    run_at(&path, &mut prompter)
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::block_in_place(|| {
+        run_at(&path, &mut prompter, &mut |server| {
+            runtime.block_on(crate::nntp::check_posting(server))
+        })
+    })
 }
 
-fn run_at<R: BufRead, W: Write>(path: &Path, p: &mut Prompter<R, W>) -> Result<()> {
+fn run_at<R: BufRead, W: Write>(
+    path: &Path,
+    p: &mut Prompter<R, W>,
+    check: Check<'_>,
+) -> Result<()> {
     p.say("pesto setup — answer a few questions to create your config.")?;
     p.say("Press Enter to accept the [default] shown in brackets.\n")?;
 
@@ -40,9 +56,13 @@ fn run_at<R: BufRead, W: Write>(path: &Path, p: &mut Prompter<R, W>) -> Result<(
         return Ok(());
     }
 
-    let toml = ask_config(p)?;
+    let (login, tested) = ask_working_login(p, check)?;
+    let toml = ask_rest(p, &login)?;
     // The answers were validated one by one; this guards the file as a whole.
-    toml::from_str::<FileConfig>(&toml).context("the generated config is invalid")?;
+    let resolved = toml::from_str::<FileConfig>(&toml)
+        .map_err(anyhow::Error::from)
+        .and_then(|file| Config::resolve(file, Overrides::default()))
+        .context("the generated config is invalid")?;
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -57,86 +77,165 @@ fn run_at<R: BufRead, W: Write>(path: &Path, p: &mut Prompter<R, W>) -> Result<(
         .with_context(|| format!("writing config file `{}`", path.display()))?;
 
     p.say(&format!("\nWrote {}", path.display()))?;
-    p.say("pesto will load it automatically. Post a file with: pesto <FILE>")
+    for line in setup_report(&resolved, path.parent(), |tool| find_binary(tool).is_some()) {
+        p.say(&format!("  {line}"))?;
+    }
+    if !tested {
+        p.say("\nThe server settings were not confirmed. Test them with: pesto --test-config")?;
+    }
+    p.say("\nPost a file with: pesto <FILE>")
 }
 
-/// Ask every question and return the resulting `config.toml` text.
-fn ask_config<R: BufRead, W: Write>(p: &mut Prompter<R, W>) -> Result<String> {
-    let (host, pasted_port) = p.ask_valid("NNTP server hostname", "", parse_host)?;
-    let port: u16 = p.ask_valid(
-        "Server port",
-        &pasted_port.unwrap_or(563).to_string(),
+/// Server and account answers.
+struct Login {
+    host: String,
+    port: u16,
+    ssl: bool,
+    username: String,
+    password: String,
+}
+
+impl Login {
+    fn server(&self) -> ServerEntry {
+        let has_user = !self.username.is_empty();
+        ServerEntry {
+            host: self.host.clone(),
+            port: self.port,
+            ssl: self.ssl,
+            connections: 1,
+            username: has_user.then(|| self.username.clone()),
+            password: has_user.then(|| self.password.clone()),
+            retry_delay: config::DEFAULT_RETRY_DELAY,
+            timeout: config::DEFAULT_TIMEOUT_SECS,
+            proxy: None,
+        }
+    }
+}
+
+/// Ask for the login until it works or the user keeps it anyway (offline, or
+/// a server behind a proxy). The flag says whether it was confirmed.
+fn ask_working_login<R: BufRead, W: Write>(
+    p: &mut Prompter<R, W>,
+    check: Check<'_>,
+) -> Result<(Login, bool)> {
+    let mut previous = None;
+    loop {
+        let login = ask_login(p, previous.as_ref())?;
+        p.say("\nTesting the connection (nothing is posted)...")?;
+        match check(&login.server()) {
+            Ok(()) => {
+                p.say("  OK: logged in, and this account can post.\n")?;
+                return Ok((login, true));
+            }
+            Err(error) => p.say(&format!("  Failed: {error:#}\n"))?,
+        }
+        if !p.yes_no("Correct the settings and test again?", true)? {
+            p.say("")?;
+            return Ok((login, false));
+        }
+        previous = Some(login);
+    }
+}
+
+fn ask_login<R: BufRead, W: Write>(
+    p: &mut Prompter<R, W>,
+    previous: Option<&Login>,
+) -> Result<Login> {
+    let host_default = previous.map_or("", |login| &login.host);
+    let (host, pasted_port) = p.ask_valid("NNTP server hostname", host_default, parse_host)?;
+    let port_default = pasted_port
+        .or(previous.map(|login| login.port))
+        .unwrap_or(config::DEFAULT_PORT);
+    let port = p.ask_valid(
+        "Port (563 is encrypted, 119 is not)",
+        &port_default.to_string(),
         |raw| at_least_one(raw, "a port number between 1 and 65535"),
     )?;
-    // 119 is the plaintext port; TLS there only produces a handshake error.
-    let ssl = p.yes_no("Use TLS?", port != 119)?;
-    let connections: u16 = p.ask_valid("Parallel connections", "10", |raw| {
-        at_least_one(raw, "a number of 1 or more")
-    })?;
-    let username = p.ask("Username (blank for none)", "")?;
+    let ssl = match port {
+        443 | 563 => true,
+        119 => false,
+        _ => {
+            let same_port = previous.filter(|login| login.port == port);
+            p.yes_no("Does this port use TLS?", same_port.is_none_or(|l| l.ssl))?
+        }
+    };
+
+    let user_default = previous.map_or("", |login| &login.username);
+    let username = p.ask("Username (blank for none)", user_default)?;
     let password = if username.is_empty() {
         String::new()
     } else {
-        p.secret("Password")?
+        // Only for the same user: another account has another password.
+        let kept = previous
+            .filter(|login| login.username == username)
+            .map_or("", |login| &login.password);
+        p.secret("Password", kept)?
     };
+    Ok(Login {
+        host,
+        port,
+        ssl,
+        username,
+        password,
+    })
+}
+
+/// Ask the remaining questions and return the resulting `config.toml` text.
+fn ask_rest<R: BufRead, W: Write>(p: &mut Prompter<R, W>, login: &Login) -> Result<String> {
+    let connections = p.ask_valid(
+        "Parallel connections (your provider sets the maximum)",
+        &config::DEFAULT_CONNECTIONS.to_string(),
+        |raw| at_least_one(raw, "a number of 1 or more"),
+    )?;
     let groups = p.ask_valid(
-        "Newsgroups (comma-separated)",
+        "Newsgroups (comma-separated; one is picked per upload)",
         "alt.binaries.test",
         parse_groups,
     )?;
-    let cross_post = groups.len() > 1
-        && p.yes_no(
-            "Cross-post to all of them together on every run, instead of rotating \
-             through them at random?",
-            false,
-        )?;
-    let from = p.ask("From header (blank = random identity per run)", "")?;
-    let par2: u8 = p.ask_valid("PAR2 recovery percentage (0 disables)", "10", |raw| {
-        raw.trim_end_matches('%')
-            .trim_end()
-            .parse()
-            .ok()
-            .filter(|percent| *percent <= 100)
-            .ok_or_else(|| "enter a percentage between 0 and 100".to_string())
+
+    p.say("\nHow should your posts appear on Usenet?")?;
+    p.say("  1  Indexable:  real file names. Indexers can find and list the release.")?;
+    p.say("  2  Obfuscated: random names. Made to be found only through your .nzb.")?;
+    p.say("     The PAR2 files still contain the real names, unless you post with --compress.")?;
+    let obfuscate = p.ask_valid("Choose 1 or 2", "", |raw| {
+        match raw.to_ascii_lowercase().as_str() {
+            "1" | "indexable" => Ok("none"),
+            "2" | "obfuscated" => Ok("article"),
+            _ => Err("enter 1 or 2".to_string()),
+        }
     })?;
 
-    p.say("\n── Output ──────────────────────────────────────────────────────────────────")?;
-    p.say("By default, pesto places the .nzb next to the uploaded file.")?;
-    p.say("Leave blank to keep that default, or enter a directory path to always")?;
-    p.say("save .nzb files there (e.g. ~/nzbs).")?;
-    let nzb_dir = p.ask("NZB output directory (blank = next to uploaded file)", "")?;
-    let nfo = p.yes_no("Generate .nfo file alongside the .nzb?", true)?;
+    p.say("")?;
+    let nzb_dir = p.ask(
+        "Folder for .nzb files, such as ~/nzbs (blank = next to the uploaded file)",
+        "",
+    )?;
+    let nfo = p.yes_no("Create a .nfo file with each .nzb?", true)?;
 
-    let mut toml = String::from("# pesto configuration — generated by `pesto --config`.\n\n");
+    let mut toml = String::from(
+        "# pesto configuration — generated by `pesto --config`.\n\
+         # Every option: https://github.com/franzopl/pesto/blob/main/config.example.toml\n\n",
+    );
     toml.push_str("[server]\n");
-    toml.push_str(&format!("host = {}\n", quoted(&host)));
-    toml.push_str(&format!("port = {port}\n"));
-    toml.push_str(&format!("ssl = {ssl}\n"));
+    toml.push_str(&format!("host = {}\n", quoted(&login.host)));
+    toml.push_str(&format!("port = {}\n", login.port));
+    toml.push_str(&format!("ssl = {}\n", login.ssl));
     toml.push_str(&format!("connections = {connections}\n\n"));
 
-    if !username.is_empty() {
+    if !login.username.is_empty() {
         toml.push_str("[auth]\n");
-        toml.push_str(&format!("username = {}\n", quoted(&username)));
-        toml.push_str(&format!("password = {}\n\n", quoted(&password)));
+        toml.push_str(&format!("username = {}\n", quoted(&login.username)));
+        toml.push_str(&format!("password = {}\n\n", quoted(&login.password)));
     }
 
     toml.push_str("[posting]\n");
-    let group_list = if cross_post {
-        quoted(&groups.join("+"))
-    } else {
-        groups
-            .iter()
-            .map(|group| quoted(group))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    toml.push_str(&format!("groups = [{group_list}]\n"));
-    if from.is_empty() {
-        toml.push_str("# from omitted: each run posts under a random identity.\n");
-    } else {
-        toml.push_str(&format!("from = {}\n", quoted(&from)));
-    }
-    toml.push_str(&format!("par2 = {par2}\n\n"));
+    let group_list: Vec<_> = groups.iter().map(|group| quoted(group)).collect();
+    toml.push_str(&format!("groups = [{}]\n", group_list.join(", ")));
+    toml.push_str("# \"none\" posts real names; \"article\" posts random ones.\n");
+    toml.push_str(&format!("obfuscate = {}\n", quoted(obfuscate)));
+    toml.push_str("# from omitted: each run posts under a random identity.\n");
+    toml.push_str("# Recovery data, in percent of the upload. 0 disables it.\n");
+    toml.push_str(&format!("par2 = {}\n\n", config::DEFAULT_PAR2));
 
     toml.push_str("[output]\n");
     if nzb_dir.is_empty() {
@@ -226,13 +325,25 @@ impl<R: BufRead, W: Write> Prompter<R, W> {
         }
     }
 
-    fn secret(&mut self, label: &str) -> Result<String> {
-        if !self.hide_secrets {
-            return self.ask(label, "");
-        }
-        self.prompt(&format!("{label} (not shown)"))?;
-        let secret = rpassword::read_password().context("reading the password")?;
-        Ok(secret.trim().to_string())
+    /// A blank answer keeps `previous`, which is never displayed.
+    fn secret(&mut self, label: &str, previous: &str) -> Result<String> {
+        let keep = if previous.is_empty() {
+            ""
+        } else {
+            ", Enter keeps the last one"
+        };
+        self.prompt(&format!("{label} (not shown{keep})"))?;
+        let secret = if self.hide_secrets {
+            let secret = rpassword::read_password().context("reading the password")?;
+            secret.trim().to_string()
+        } else {
+            self.line()?
+        };
+        Ok(if secret.is_empty() {
+            previous.to_string()
+        } else {
+            secret
+        })
     }
 }
 

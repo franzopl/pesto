@@ -123,16 +123,7 @@ pub(super) fn run_pre_hook(cmd: &str, env: &HookEnv<'_>) -> Result<()> {
 /// Each script must exit 0 to allow the upload to proceed. The first non-zero
 /// exit aborts immediately — remaining scripts in the directory are skipped.
 pub(super) fn run_pre_hooks_dir(pre_hooks_dir: &std::path::Path, env: &HookEnv<'_>) -> Result<()> {
-    let Ok(entries) = std::fs::read_dir(pre_hooks_dir) else {
-        return Ok(());
-    };
-    let mut scripts: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && is_executable(p))
-        .collect();
-    scripts.sort();
-    for script in &scripts {
+    for script in &pesto::hooks::directory_scripts(pre_hooks_dir) {
         println!("running pre-hook: {}", script.display());
         let mut child = hook_script_command(script);
         apply_hook_env(&mut child, env);

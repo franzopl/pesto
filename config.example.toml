@@ -48,8 +48,8 @@
 host = "news.example.com"
 # port = 563          # NNTP port; 563 is TLS, 119 is plaintext. Default: 563.
 # ssl = true          # Connect over TLS. Default: true. (--no-ssl to disable.)
-# connections = 4     # Parallel NNTP connections — the main throughput lever.
-                      # Default: 4. Most providers allow 10–50.
+# connections = 10    # Parallel NNTP connections — the main throughput lever.
+                      # Default: 10. Most providers allow 10–50.
 # retry_delay = 1     # Seconds to wait between failed post attempts. Default: 1.
 # timeout = 120       # Per-command read timeout in seconds. Aborts a silently
 # proxy = "socks5://127.0.0.1:1080" # Optional SOCKS5 proxy; socks5h is also accepted.

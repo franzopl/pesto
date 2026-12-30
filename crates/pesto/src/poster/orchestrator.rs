@@ -27,6 +27,7 @@ use super::result::{
     build_outcome, is_cheap_to_recover, persist_resume_state, repost_failed_tasks, target_label,
 };
 use super::shared::Shared;
+use super::verdict::AccountVerdict;
 use super::{configure_rayon, par2_temp_dir, persisted_identity, pick_post_group};
 /// Variant of [`post_files_inner`] used by the upload pipelines to supply an
 /// opaque shared identity created before posting (currently a compressed
@@ -122,6 +123,7 @@ async fn run(options: RunOptions<'_>) -> Result<PostOutcome> {
 
     let shared = Arc::new(Shared {
         config: config.clone(),
+        verdict: AccountVerdict::new(servers.len()),
         servers,
 
         results: Arc::new(Mutex::new(Vec::new())),
@@ -299,7 +301,7 @@ async fn run(options: RunOptions<'_>) -> Result<PostOutcome> {
         tx_opt,
     } = start_pipeline(&shared, worker_count, &mut post_slots);
 
-    let (force_abort, failure_reason, post_slots) = run_pipeline(
+    let (force_abort, mut failure_reason, post_slots) = run_pipeline(
         &shared,
         metas,
         tx_opt,
@@ -313,6 +315,15 @@ async fn run(options: RunOptions<'_>) -> Result<PostOutcome> {
         post_slots,
     )
     .await;
+    if let Some(reason) = shared.verdict.reason() {
+        error!(error = reason, "every server refused the account");
+        shared.emit(ProgressEvent::Failed {
+            description: reason.to_string(),
+        });
+        failure_reason = Some(reason.to_string());
+        // Articles that used up their attempts first failed for this reason.
+        shared.failures.lock().unwrap().clear();
+    }
     let RecoveryOutcome {
         failures,
         failed_tasks,

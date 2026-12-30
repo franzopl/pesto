@@ -111,3 +111,49 @@ pub(super) fn with_hint(code: u16, text: &str, base: String) -> String {
         None => base,
     }
 }
+
+/// The server refused this account rather than one article or connection, so
+/// trying again with the same settings gives the same answer.
+#[derive(Debug)]
+pub struct AccountRejected(String);
+
+impl AccountRejected {
+    pub(crate) fn new(message: String) -> Self {
+        Self(message)
+    }
+
+    /// Whether a reply to `AUTHINFO` or `POST` is about the account: RFC 4643
+    /// 480–483, RFC 3977 440 (posting not permitted) and 502 (access denied),
+    /// and 452, the older "authentication rejected". Providers also use these
+    /// codes for connection and IP limits, which clear up by themselves.
+    pub(super) fn applies(code: u16, text: &str) -> bool {
+        matches!(code, 440 | 452 | 480..=483 | 502)
+            && !matches!(
+                classify_error(code, text),
+                Some(ErrorHint::TooManyConnections | ErrorHint::TooManyIpAddresses)
+            )
+    }
+}
+
+impl std::fmt::Display for AccountRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AccountRejected {}
+
+/// `message` as an error, typed as [`AccountRejected`] when the reply says so.
+pub(super) fn reply_error(code: u16, text: &str, message: String) -> anyhow::Error {
+    if AccountRejected::applies(code, text) {
+        AccountRejected::new(message).into()
+    } else {
+        anyhow!(message)
+    }
+}
+
+/// Error for a `POST` answered with anything but `340`.
+pub(super) fn post_refused(resp: &Response) -> anyhow::Error {
+    let message = format!("POST not permitted: {} {}", resp.code, resp.text);
+    reply_error(resp.code, &resp.text, message)
+}

@@ -412,6 +412,7 @@ pub(super) async fn producer(
                 let mut i: u32 = 0;
                 for (idx, &(offset, len)) in segments.iter().enumerate() {
                     if shared.cancelled.load(Ordering::Relaxed) {
+                        drop(read_rx); // or a reader waiting to send never ends
                         if let Some(handle) = reader_handle {
                             let _ = handle.await;
                         }
@@ -478,6 +479,7 @@ pub(super) async fn producer(
                                 .await
                                 .is_err()
                             {
+                                drop(read_rx); // or a reader waiting to send never ends
                                 if let Some(handle) = reader_handle {
                                     let _ = handle.await;
                                 }

@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use tracing::debug;
 
-use super::{with_hint, Connection};
+use super::response::{classify_error, reply_error, with_hint, ErrorHint};
+use super::Connection;
 
 impl Connection {
     /// Authenticate
@@ -22,7 +23,8 @@ impl Connection {
             381 => {}
             _ => {
                 let base = format!("AUTHINFO USER rejected: {} {}", resp.code, resp.text);
-                bail!(with_hint(resp.code, &resp.text, base));
+                let message = with_hint(resp.code, &resp.text, base);
+                return Err(reply_error(resp.code, &resp.text, message));
             }
         }
 
@@ -30,13 +32,17 @@ impl Connection {
         debug!("sending AUTHINFO PASS <redacted>");
         let resp = self.send_command("AUTHINFO PASS ", password).await?;
         if resp.code != 281 {
-            // resp.text is only pattern-matched inside with_hint/classify_error,
-            // never included verbatim in the message — see that fn's doc comment.
-            let base = format!(
-                "authentication rejected by server (code {}); check the configured username and password",
+            // resp.text is only pattern-matched inside classify_error, never
+            // included verbatim in the message — see that fn's doc comment.
+            let advice = classify_error(resp.code, &resp.text).map_or(
+                "check the username/password for this server in your config",
+                ErrorHint::message,
+            );
+            let message = format!(
+                "authentication rejected by server (code {}) — {advice}",
                 resp.code
             );
-            bail!(with_hint(resp.code, &resp.text, base));
+            return Err(reply_error(resp.code, &resp.text, message));
         }
         debug!("authenticated");
         Ok(())

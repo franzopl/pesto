@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use super::result::record_failure;
+use super::verdict::AccountVerdict;
 use super::*;
 
 // ── Message-ID domain ─────────────────────────────────────────────────────
@@ -64,6 +65,7 @@ fn minimal_shared(article_size: usize) -> Arc<Shared> {
         failed_tasks: Mutex::new(Vec::new()),
         events: None,
         cancelled: Arc::new(AtomicBool::new(false)),
+        verdict: AccountVerdict::new(1),
         paused: Arc::new(AtomicBool::new(false)),
         resume: None,
         resume_path: None,
