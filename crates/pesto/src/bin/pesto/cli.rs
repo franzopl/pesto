@@ -151,17 +151,17 @@ pub(super) struct Cli {
     nzb_dir: Option<PathBuf>,
 
     /// Obfuscation mode: `none`, `full`, `article`, `full-shared`, or `light`.
-    /// A bare `--obfuscate` means `full`: random subject and sender per
-    /// article, one random yEnc name per file, by which an indexer can still
-    /// assemble single files. `article` also changes the yEnc name in every
-    /// article, so names connect nothing. `full-shared` reuses one random name
+    /// A bare `--obfuscate` means `article`: random subject, sender and yEnc
+    /// name in every article, so names connect nothing. `full` keeps one
+    /// random yEnc name per file, by which an indexer can still assemble
+    /// single files. `full-shared` reuses one random name
     /// across every file in the release (archive + PAR2 volumes) so
     /// indexers can still group them; `light` is the same, but the yEnc
     /// `name=` matches the Subject exactly instead of adding its own random
     /// suffix, for indexers that key grouping off that exact match
     /// [config: posting.obfuscate, default none].
     #[arg(long, value_name = "MODE", value_enum, num_args = 0..=1,
-          default_missing_value = "full", require_equals = true)]
+          default_missing_value = "article", require_equals = true)]
     obfuscate: Option<ObfuscateMode>,
 
     /// Percentage of PAR2 recovery data to generate; 0 disables it

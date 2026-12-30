@@ -389,13 +389,13 @@ All modes use an opaque Message-ID local part containing 128 random bits and
 no clock or counter. The domain is random per article unless
 `--message-id-domain` is explicitly set.
 
-A bare `--obfuscate` (no value) means `full`.
+A bare `--obfuscate` (no value) means `article`.
 
 ```bash
-# Private default — names do not identify files, but content is not encrypted
+# Private default — no name links two articles, but content is not encrypted
 pesto --obfuscate movie.mkv
 # same as:
-pesto --obfuscate=full movie.mkv
+pesto --obfuscate=article movie.mkv
 
 # Add archive encryption to protect content too
 pesto --obfuscate --password movie.mkv
@@ -462,15 +462,15 @@ pesto --obfuscate=light --par2=5 --file-counter ./MyShow.S01/
 ### Article mode (no grouping by name)
 
 `--obfuscate=article` is `full` with the yEnc `name=` also changed in every
-article. Under `full`, an indexer that reads article bodies can still assemble
+article. It is what a bare `--obfuscate` selects. Under `full`, an indexer that reads article bodies can still assemble
 each file, because its articles share one yEnc name. Under `article` no name
 connects two articles; use it when the post should not show up in indexers.
 
 ```bash
-pesto --obfuscate=article movie.mkv
+pesto --obfuscate movie.mkv
 
 # Also keep the content private
-pesto --obfuscate=article --password movie.mkv
+pesto --obfuscate --password movie.mkv
 ```
 
 Two things stay visible in the article bodies. The yEnc headers carry the file
@@ -1335,7 +1335,7 @@ picked up automatically — no config change needed.
 | `--article-size <SIZE>` | `posting.article_size` | `768000` | Target segment size before yEnc encoding, in bytes or with a unit such as `750K` or `3M` (powers of 1024). Servers set their own maximum, so test a larger size with yours first |
 | `--line-length <CHARS>` | `posting.line_length` | `128` | yEnc encoded line length |
 | `--retries <N>` | `posting.retries` | `3` | Post attempts per segment |
-| `--obfuscate[=MODE]` | `posting.obfuscate` | `none` | `none`, `light`, `full-shared`, `full`, `article`; `header-fragmented` is a compatibility alias of `full`; bare flag = `full` (`paranoid` alias of `article` accepted) |
+| `--obfuscate[=MODE]` | `posting.obfuscate` | `none` | `none`, `light`, `full-shared`, `full`, `article`; `header-fragmented` is a compatibility alias of `full`; bare flag = `article` (`paranoid` alias of `article` accepted) |
 | `--date <VALUE>` | `posting.date` | server-supplied | `now`, deprecated `random` (last 2 h), or an RFC 2822 timestamp |
 | `--no-archive` | `posting.no_archive` | off | Add `X-No-Archive: yes` to every article |
 | `--message-id-domain <D>` | `posting.message_id_domain` | random | Fixed domain for `Message-ID` headers |

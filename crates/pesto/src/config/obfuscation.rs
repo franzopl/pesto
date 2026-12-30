@@ -14,7 +14,7 @@ pub enum ObfuscateMode {
     /// No obfuscation: the real file name appears in the subject and yEnc header.
     #[default]
     None,
-    /// Bare `--obfuscate`: every article gets a fresh Subject and From while a
+    /// Every article gets a fresh Subject and From while a
     /// physical file keeps one opaque yEnc name for client-safe assembly.
     ///
     /// `header-fragmented` remains accepted as a compatibility alias.
@@ -45,7 +45,7 @@ pub enum ObfuscateMode {
     /// for anyone who needs that over avoiding the fingerprint (see GitHub
     /// issue #106).
     Light,
-    /// Like `full`, but the yEnc name is also fresh for every article, so no
+    /// Bare `--obfuscate`: like `full`, but the yEnc name is also fresh for every article, so no
     /// name on the wire connects the segments of one file. Indexers that
     /// assemble files by yEnc name, which works under `full`, have nothing to
     /// group by. File size and part number stay in every yEnc header.

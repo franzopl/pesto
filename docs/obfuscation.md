@@ -17,7 +17,8 @@ without its NZB?**
 | `article` | No name or sender on the wire connects two articles; correlating them takes the yEnc size and part fields or PAR2 checksums. | Keeping files out of indexers that assemble by yEnc name. |
 
 `header-fragmented` remains accepted as a compatibility alias for `full`.
-`paranoid` remains accepted as an alias for `article`.
+A bare `--obfuscate` selects `article`. `paranoid` remains accepted as an alias
+for it.
 
 `article` hides names, not sizes. Every yEnc header still states the file size
 and part number and every trailer the part's CRC32, and PAR2 volumes state the
