@@ -360,11 +360,12 @@ are documented in [docs/obfuscation.md](docs/obfuscation.md).
 |------|---------|--------------|---------------|----------------------|
 | `none` (default) | real name | real name | config value | yes |
 | `full` | random, unique per article | opaque random, stable per physical file | random per article | yes |
+| `article` | random, unique per article | random, unique per article | random per article | yes |
 | `full-shared` | one shared random prefix for the whole release | shared prefix + own random suffix per file | shared for the whole release | yes |
 | `light` | one shared random prefix for the whole release | same string as Subject | shared for the whole release | wire Subject |
 
 `full` randomises Subject and From independently for every article, using
-variable-length alphanumeric strings (`[A-Za-z0-9]`, 10–30 characters) and a
+variable-length alphanumeric strings (`[A-Za-z0-9]`, 24–40 characters) and a
 random sender address with a random TLD, while a physical file retains one
 opaque yEnc `name=` for client-safe multipart assembly. The real file names are
 only in the `.nzb` you keep, or recoverable through the PAR2 set. `light` is
@@ -376,8 +377,9 @@ Every mode above except `light` writes the canonical client path into the
 mirrors its opaque wire Subject so the NZB supplies the same search token used
 by public indexers. With `--compress`, that token also names the 7z/RAR archive
 and its PAR2 FileDesc records; use a password to keep the archive's payload
-names private. The other modes keep the client path in PAR2 File Description
-packets so SABnzbd and NZBGet can perform their normal rename.
+names private. `article` also gives the archive a random name in the `.nzb` and
+PAR2, unrelated to the wire names. Otherwise the client path is kept in PAR2
+File Description packets so SABnzbd and NZBGet can perform their normal rename.
 
 Pesto omits `Date:` by default in every mode and lets the server supply it.
 Use `--date now` or an explicit timestamp only when required. The legacy
@@ -388,13 +390,13 @@ All modes use an opaque Message-ID local part containing 128 random bits and
 no clock or counter. The domain is random per article unless
 `--message-id-domain` is explicitly set.
 
-A bare `--obfuscate` (no value) means `full`.
+A bare `--obfuscate` (no value) means `article`.
 
 ```bash
-# Private default — names do not identify files, but content is not encrypted
+# Private default — no name links two articles, but content is not encrypted
 pesto --obfuscate movie.mkv
 # same as:
-pesto --obfuscate=full movie.mkv
+pesto --obfuscate=article movie.mkv
 
 # Add archive encryption to protect content too
 pesto --obfuscate --password movie.mkv
@@ -455,7 +457,32 @@ pesto --obfuscate=light --par2=5 --file-counter ./MyShow.S01/
 | `none` | Real filenames | ✓ Good | None |
 | `full-shared` | Shared random name | ✓ Good | Moderate |
 | `light` | Shared random name, Subject = yEnc name exactly | ✓ Good (strongest signal) | Moderate |
-| `full` | Per-article headers, per-file opaque yEnc name | ✗ Poor | High |
+| `full` | Per-article headers, per-file opaque yEnc name | Single files only, by yEnc name | High |
+| `article` | Everything random per article | ✗ None by name | Highest |
+
+### Article mode (no grouping by name)
+
+`--obfuscate=article` is `full` with the yEnc `name=` also changed in every
+article. It is what a bare `--obfuscate` selects. Under `full`, an indexer that reads article bodies can still assemble
+each file, because its articles share one yEnc name. Under `article` no name
+connects two articles; use it when the post should not show up in indexers.
+
+```bash
+pesto --obfuscate movie.mkv
+
+# Also keep the content private
+pesto --obfuscate --password movie.mkv
+```
+
+Two things stay visible in the article bodies. The yEnc headers carry the file
+size and part number, which clients need, so software built to correlate them
+can still match articles. PAR2 volumes contain the real file names, which
+clients need to rename files; with `--compress` they contain only a random
+archive name, and the real names come back on extraction. Add `--password`, or
+the archive itself still lists them. A file small enough for one article is
+complete on its own in every mode.
+
+`paranoid` is accepted as an alias.
 
 ### Legacy header-fragmented alias
 
@@ -468,11 +495,6 @@ articles by its yEnc name.
 ```bash
 pesto --obfuscate=header-fragmented movie.mkv
 ```
-
-> **Legacy note:** `article` is hidden and experimental. It, and its
-> `paranoid` alias, retain the old strict behavior where Subject, yEnc name and
-> From all change per article. That mode is not compatible with conventional
-> multipart PAR2 repair and cleanup.
 
 ### Choosing a mode
 
@@ -490,22 +512,19 @@ regardless of which `--obfuscate` mode is active.
 |------|---------|---------------|--------|----------------------|-------------------|--------------------------|-----------------|
 | `none` | real name | real name | config value | yes (trivially) | yes, by real name | n/a — nothing hidden | archive content encrypted; release still searchable by real name |
 | `full` | random, per **article** | opaque random, per **physical file** (≠ Subject) | random, per article | yes | no — only a body-aware observer can group one physical file | yes | archive content also encrypted; still only the `.nzb`/PAR2 recover it |
+| `article` | random, per **article** | random, per **article** (≠ Subject) | random, per article | yes | no — no name links two articles | yes | same as `full` |
 | `full-shared` | shared prefix, whole release | shared prefix + own random suffix (≠ Subject) | shared, whole release | yes | yes, by shared prefix | yes | same, plus content encrypted |
 | `light` | shared prefix, whole release | **identical to Subject** | shared, whole release | yes | yes, strongest signal (exact Subject/yEnc match) | **no** — that exact match is the point | same, plus content encrypted |
 
 Quick guidance:
 - **Public, no privacy need** → `none`.
-- **Maximum privacy, don't care about indexer grouping** → `full` (add
-  `--password` to also hide the content from anyone who somehow gets the raw
-  articles).
+- **Should not show up in indexers** → `article` (add `--password` to also
+  hide the content from anyone who somehow gets the raw articles). Under
+  `full`, indexers that read yEnc names can still list the individual files.
 - **Want obfuscation but need an indexer to recognise/repair the release as
   one unit** → `full-shared` (the default recommendation) or `light` if your
   indexer specifically needs an exact Subject/yEnc `name=` match to group
   correctly (confirm empirically — `full-shared` is right for most).
-
-The hidden legacy `article` mode (and its `paranoid` alias) retains the stricter
-per-article yEnc behavior for existing configurations. It has no conventional
-multipart PAR2 repair/cleanup guarantee and is not a replacement for `full`.
 
 `--file-counter` is rejected with `full` and `article`: its release-wide
 `[N/M]` Subject prefix would link files those modes keep unrelated on the
@@ -1200,7 +1219,7 @@ Environment variables available to the pre-hook:
 | `PESTO_CATEGORY` | Value of `--nzb-category` (empty when not set) |
 | `PESTO_NZB_TITLE` | Value of `--nzb-title` (empty when not set) |
 | `PESTO_NZB_NAME` | Deprecated alias of `PESTO_NZB_TITLE`, same value |
-| `PESTO_OBFUSCATE` | Obfuscation mode in use: `none`, `light`, `full-shared`, `full`, or legacy `article` |
+| `PESTO_OBFUSCATE` | Obfuscation mode in use: `none`, `light`, `full-shared`, `full` or `article` |
 | `PESTO_PAR2` | PAR2 redundancy percentage (e.g. `10`) |
 | `PESTO_TAGS` | Space-separated list of NZB tags (empty when none) |
 
@@ -1228,7 +1247,7 @@ following environment variables:
 | `PESTO_CATEGORY` | Value of `--nzb-category` (empty when not set) |
 | `PESTO_NZB_TITLE` | Value of `--nzb-title` (empty when not set) |
 | `PESTO_NZB_NAME` | Deprecated alias of `PESTO_NZB_TITLE`, same value |
-| `PESTO_OBFUSCATE` | Obfuscation mode in use: `none`, `light`, `full-shared`, `full`, or legacy `article` |
+| `PESTO_OBFUSCATE` | Obfuscation mode in use: `none`, `light`, `full-shared`, `full` or `article` |
 | `PESTO_PAR2` | PAR2 redundancy percentage (e.g. `10`) |
 | `PESTO_TAGS` | Space-separated list of NZB tags (empty when none) |
 | `PESTO_WIRE_SUBJECT` | The actual `Subject:` header sent to the NNTP server for the first posted file — differs from the real filename under `--obfuscate` (empty when nothing was posted) |
@@ -1325,7 +1344,7 @@ picked up automatically — no config change needed.
 | `--article-size <SIZE>` | `posting.article_size` | `768000` | Target segment size before yEnc encoding, in bytes or with a unit such as `750K` or `3M` (powers of 1024). Servers set their own maximum, so test a larger size with yours first |
 | `--line-length <CHARS>` | `posting.line_length` | `128` | yEnc encoded line length |
 | `--retries <N>` | `posting.retries` | `3` | Post attempts per segment |
-| `--obfuscate[=MODE]` | `posting.obfuscate` | `none` | `none`, `light`, `full-shared`, `full`; `header-fragmented` is a compatibility alias; bare flag = `full` (`article` hidden/experimental, `paranoid` alias accepted) |
+| `--obfuscate[=MODE]` | `posting.obfuscate` | `none` | `none`, `light`, `full-shared`, `full`, `article`; `header-fragmented` is a compatibility alias of `full`; bare flag = `article` (`paranoid` alias of `article` accepted) |
 | `--date <VALUE>` | `posting.date` | server-supplied | `now`, deprecated `random` (last 2 h), or an RFC 2822 timestamp |
 | `--no-archive` | `posting.no_archive` | off | Add `X-No-Archive: yes` to every article |
 | `--message-id-domain <D>` | `posting.message_id_domain` | random | Fixed domain for `Message-ID` headers |

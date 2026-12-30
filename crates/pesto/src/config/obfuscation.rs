@@ -14,7 +14,7 @@ pub enum ObfuscateMode {
     /// No obfuscation: the real file name appears in the subject and yEnc header.
     #[default]
     None,
-    /// Private default: every article gets a fresh Subject and From while a
+    /// Every article gets a fresh Subject and From while a
     /// physical file keeps one opaque yEnc name for client-safe assembly.
     ///
     /// `header-fragmented` remains accepted as a compatibility alias.
@@ -45,12 +45,14 @@ pub enum ObfuscateMode {
     /// for anyone who needs that over avoiding the fingerprint (see GitHub
     /// issue #106).
     Light,
-    /// Legacy experimental mode: each article gets independent Subject, yEnc
-    /// name and From identities. It deliberately remains hidden because
-    /// multipart PAR2 cleanup is not compatible with conventional clients.
+    /// Bare `--obfuscate`: like `full`, but the yEnc name is also fresh for every article, so no
+    /// name on the wire connects the segments of one file. Indexers that
+    /// assemble files by yEnc name, which works under `full`, have nothing to
+    /// group by. File size and part number stay in every yEnc header.
+    ///
+    /// `paranoid` remains accepted as a compatibility alias.
     #[serde(alias = "paranoid")]
     #[value(alias = "paranoid")]
-    #[value(hide = true)]
     Article,
 }
 
@@ -83,6 +85,17 @@ pub(crate) struct ObfuscationPolicy {
 }
 
 impl ObfuscateMode {
+    /// Whether an archive pesto creates keeps its random name in the NZB and
+    /// the PAR2 File Description packets, instead of the release name.
+    ///
+    /// Clients need the real name there only for raw files; for an archive
+    /// they restore the payload names by extracting it. Recovery volumes begin
+    /// with their FileDesc packets, so a release name in them is readable from
+    /// a single article.
+    pub const fn hides_archive_name(self) -> bool {
+        matches!(self, Self::Light | Self::Article)
+    }
+
     pub(crate) const fn policy(self) -> ObfuscationPolicy {
         match self {
             Self::None => ObfuscationPolicy {

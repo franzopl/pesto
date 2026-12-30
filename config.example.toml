@@ -136,8 +136,9 @@ groups = ["alt.binaries.test"]
 #                 verbatim (same as the subject) instead of adding its own
 #                 random suffix, for indexers that key grouping off an exact
 #                 subject/yEnc-name match
-#   "article"     legacy strict per-article subject, yEnc name and sender;
-#                 hidden/experimental (legacy alias "paranoid" remains accepted)
+#   "article"     like "full", but the yEnc name is also random per article,
+#                 so indexers cannot assemble files by name ("paranoid" is
+#                 accepted as an alias)
 # obfuscate = "none"
 
 # par2 — percentage of PAR2 recovery data to generate. 0 disables it.

@@ -173,7 +173,7 @@ pub async fn run_upload(
         inputs = std::iter::once(result.path)
             .chain(result.extra_paths)
             .map(|path| {
-                let published_stem = if config.obfuscate == ObfuscateMode::Light {
+                let published_stem = if config.obfuscate.hides_archive_name() {
                     &archive_stem
                 } else {
                     &client_archive_stem

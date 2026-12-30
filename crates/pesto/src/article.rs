@@ -173,16 +173,26 @@ impl Article {
     }
 }
 
-/// Generate a random 32-hex-character name, used to obfuscate the subject and
-/// yEnc file name when posting. Each call yields a fresh value.
-/// Generate a random obfuscated name for use as a subject or yEnc `name=`.
+/// Length range of [`obfuscated_name`].
 ///
-/// Uses a variable length (10–30 chars) and an alphanumeric charset
-/// (`[A-Za-z0-9]`) so the output has no fixed-length or hex-only fingerprint
-/// that would identify it as pesto-generated. Inspired by juicenet's schizo
-/// mode variable-length randomisation.
+/// At least 24, because NZBGet (`FileNaming=auto`, its default) only prefers
+/// the real name from the NZB when the yEnc name matches one of its
+/// obfuscation patterns, and `^[0-9a-zA-Z]{24,256}` is the one that covers
+/// mixed-case names (`Deobfuscation::IsExcessivelyObfuscated`, v26.1). With a
+/// shorter name it keeps the opaque one, and a file whose first article is
+/// missing can then no longer be matched to its PAR2 entry, so the repair
+/// fails however much recovery data there is.
+const OBFUSCATED_NAME_LEN: std::ops::RangeInclusive<usize> = 24..=40;
+
+/// Generate a random obfuscated name for use as a subject or yEnc `name=`.
+/// Each call yields a fresh value.
+///
+/// Uses a variable length ([`OBFUSCATED_NAME_LEN`]) and an alphanumeric
+/// charset (`[A-Za-z0-9]`) so the output has no fixed-length or hex-only
+/// fingerprint that would identify it as pesto-generated. Inspired by
+/// juicenet's schizo mode variable-length randomisation.
 pub fn obfuscated_name() -> String {
-    let len = rand::rng().random_range(10..=30);
+    let len = rand::rng().random_range(OBFUSCATED_NAME_LEN);
     random_alnum(len)
 }
 
@@ -453,8 +463,8 @@ mod tests {
         for _ in 0..50 {
             let s = obfuscated_name();
             assert!(
-                (10..=30).contains(&s.len()),
-                "expected length 10..=30, got {}",
+                (24..=40).contains(&s.len()),
+                "expected length 24..=40, got {}",
                 s.len()
             );
             assert!(
