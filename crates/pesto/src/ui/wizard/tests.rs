@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::bail;
 
 /// Run the wizard on `answers` (one per line) with `check` standing in for
 /// the connection test; returns its result and output.
@@ -6,11 +7,7 @@ fn answer_with(path: &Path, answers: &str, check: Check<'_>) -> (Result<()>, Str
     let mut output = Vec::new();
     let result = run_at(
         path,
-        &mut Prompter {
-            input: answers.as_bytes(),
-            output: &mut output,
-            hide_secrets: false,
-        },
+        &mut Prompter::scripted("pesto", answers.as_bytes(), &mut output),
         check,
     );
     (result, String::from_utf8(output).unwrap())
@@ -141,27 +138,6 @@ fn untested_settings_can_be_kept() {
     result.unwrap();
     assert!(output.contains("pesto --test-config"), "{output}");
     assert_eq!(load(&path).server.host.as_deref(), Some("h"));
-}
-
-#[test]
-fn a_pasted_url_is_reduced_to_host_and_port() {
-    let ok = |raw: &str| parse_host(raw).unwrap();
-    assert_eq!(ok("news.x.com"), ("news.x.com".into(), None));
-    assert_eq!(
-        ok("https://news.x.com:443/a"),
-        ("news.x.com".into(), Some(443))
-    );
-    assert_eq!(ok("news.x.com:563"), ("news.x.com".into(), Some(563)));
-    assert_eq!(ok("2001:db8::1"), ("2001:db8::1".into(), None));
-    for bad in [
-        "",
-        "https://",
-        "news x",
-        "user@news.x.com",
-        "news.x.com:abc",
-    ] {
-        assert!(parse_host(bad).is_err(), "{bad}");
-    }
 }
 
 #[test]

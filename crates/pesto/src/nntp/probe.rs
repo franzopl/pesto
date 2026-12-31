@@ -1,8 +1,8 @@
-//! Check that a server accepts this account's posts, without posting.
+//! Check that a server accepts this account, without posting or downloading.
 
 use anyhow::{Context, Result};
 
-use super::response::post_refused;
+use super::response::{post_refused, AccountRejected};
 use super::Connection;
 use crate::config::ServerEntry;
 
@@ -17,6 +17,30 @@ const PROBE_TIMEOUT_SECS: u64 = 15;
 /// (§6.3.1); closing the connection there leaves nothing for the server to
 /// store.
 pub async fn check_posting(server: &ServerEntry) -> Result<()> {
+    let mut conn = log_in(server).await?;
+    let resp = conn.command("POST").await?;
+    if resp.code != 340 {
+        return Err(post_refused(&resp));
+    }
+    Ok(())
+}
+
+/// Connect, log in and ask about an article that does not exist.
+///
+/// `STAT` (RFC 3977 §6.2.4) answers `430` when the account may read. A server
+/// that wants a login only says so here (`480`), not in the greeting.
+pub async fn check_reading(server: &ServerEntry) -> Result<()> {
+    let mut conn = log_in(server).await?;
+    let resp = conn.command("STAT <connection-check@invalid>").await?;
+    if AccountRejected::applies(resp.code, &resp.text) {
+        let message = format!("reading not permitted: {} {}", resp.code, resp.text);
+        return Err(AccountRejected::new(message).into());
+    }
+    conn.quit().await;
+    Ok(())
+}
+
+async fn log_in(server: &ServerEntry) -> Result<Connection> {
     let timeout = server.timeout.min(PROBE_TIMEOUT_SECS);
     let (host, port) = (&server.host, server.port);
     let mut conn =
@@ -30,9 +54,5 @@ pub async fn check_posting(server: &ServerEntry) -> Result<()> {
         conn.authenticate(username, server.password.as_deref().unwrap_or(""))
             .await?;
     }
-    let resp = conn.command("POST").await?;
-    if resp.code != 340 {
-        return Err(post_refused(&resp));
-    }
-    Ok(())
+    Ok(conn)
 }

@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The `penne --config` wizard connects and logs in before saving, without downloading anything. When that fails, the settings can be corrected, with the previous answers as defaults, or kept unconfirmed. It also says when `unrar` or `7z` is missing for the chosen mode.
+
+### Changed
+- The wizard no longer asks for the number of retries (still 3 by default; set `retries` to change it). TLS is only asked for ports other than 563, 443 and 119.
+
+### Fixed
+- Answering `no` to "Use TLS?" kept TLS on. `yes` and `no` are now understood wherever `y` and `n` are.
+- The wizard no longer shows the password while it is typed, writes `config.toml` readable only by the current user (mode 0600 on Unix) and keeps a replaced config as `config.toml.bak`. Existing files keep their permissions until rewritten: `chmod 600 ~/.config/penne/config.toml`.
+- A closed input (`docker run` without `-it`, Ctrl-D) stops the wizard instead of repeating the question forever or accepting the remaining defaults.
+- A pasted server URL is reduced to its hostname and port, zero connections is refused, and `~/` in the download folder is expanded instead of creating a folder named `~`.
+
 ## [0.9.1] — 2026-12-29
 
 ### Fixed

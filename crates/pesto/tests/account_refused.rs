@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use pesto::config::{Config, ObfuscateMode, ServerEntry};
-use pesto::nntp::{check_posting, AccountRejected};
+use pesto::nntp::{check_posting, check_reading, AccountRejected};
 use pesto::poster::{post_files, PostOutcome};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -19,11 +19,13 @@ use tokio::net::TcpListener;
 struct Replies {
     pass: &'static str,
     post: &'static str,
+    stat: &'static str,
 }
 
 const WORKING: Replies = Replies {
     pass: "281 ok",
     post: "340 send",
+    stat: "430 no such article",
 };
 const BAD_PASSWORD: Replies = Replies {
     pass: "481 Authentication failed",
@@ -86,6 +88,7 @@ async fn mock(replies: Replies) -> (u16, Arc<Seen>) {
                             replies.pass
                         }
                         b"POST" => replies.post,
+                        b"STAT" => replies.stat,
                         _ => "205 bye",
                     };
                 }
@@ -213,6 +216,22 @@ async fn the_account_check_never_sends_an_article() {
     for replies in [BAD_PASSWORD, NO_POSTING] {
         let (port, _) = mock(replies).await;
         let error = check_posting(&server(port)).await.unwrap_err();
+        assert!(error.downcast_ref::<AccountRejected>().is_some());
+    }
+}
+
+#[tokio::test]
+async fn the_reading_check_needs_no_posting_permission() {
+    let (port, _) = mock(NO_POSTING).await;
+    check_reading(&server(port)).await.unwrap();
+
+    let login_required = Replies {
+        stat: "480 Authentication required",
+        ..WORKING
+    };
+    for replies in [BAD_PASSWORD, login_required] {
+        let (port, _) = mock(replies).await;
+        let error = check_reading(&server(port)).await.unwrap_err();
         assert!(error.downcast_ref::<AccountRejected>().is_some());
     }
 }
