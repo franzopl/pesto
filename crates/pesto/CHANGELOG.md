@@ -12,6 +12,8 @@ changelogs (`crates/penne/CHANGELOG.md`, `crates/parmesan/CHANGELOG.md`).
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-31
+
 ### Added
 - `pesto --test-config` logs in to every configured server and checks that the account may post, without posting. It also lists the hooks that will run and missing tools, and exits non-zero when a server fails.
 - The `pesto --config` wizard runs the same test before saving. When it fails, the settings can be corrected, with the previous answers as defaults, or kept untested.

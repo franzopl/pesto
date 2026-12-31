@@ -187,7 +187,7 @@ const OBFUSCATED_NAME_LEN: std::ops::RangeInclusive<usize> = 24..=40;
 /// Generate a random obfuscated name for use as a subject or yEnc `name=`.
 /// Each call yields a fresh value.
 ///
-/// Uses a variable length ([`OBFUSCATED_NAME_LEN`]) and an alphanumeric
+/// Uses a variable length (`OBFUSCATED_NAME_LEN`) and an alphanumeric
 /// charset (`[A-Za-z0-9]`) so the output has no fixed-length or hex-only
 /// fingerprint that would identify it as pesto-generated. Inspired by
 /// juicenet's schizo mode variable-length randomisation.
