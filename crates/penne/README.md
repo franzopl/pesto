@@ -218,6 +218,10 @@ Server credentials live in a TOML file. `penne --config` (no value) launches
 a guided wizard that writes one for you at the default location; skip
 straight to a manual example below if you'd rather write it by hand.
 
+The wizard connects and logs in before saving, without downloading anything.
+On Linux and macOS only your user can read the file, as it holds the server
+password; running the wizard again keeps the previous one as `config.toml.bak`.
+
 ### Default location
 
 When `--config <FILE>` isn't given, `penne` loads (and the wizard writes to)

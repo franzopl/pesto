@@ -28,7 +28,7 @@ mod response;
 mod tls;
 
 pub(crate) use auth::{proxy_exit_ip, validate_proxy};
-pub use probe::check_posting;
+pub use probe::{check_posting, check_reading};
 pub(crate) use protocol::yenc_body_has_leading_dot;
 use protocol::*;
 pub use response::{classify_error, AccountRejected, ErrorHint, Response};
