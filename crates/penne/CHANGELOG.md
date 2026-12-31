@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-31
+
 ### Added
 - The `penne --config` wizard connects and logs in before saving, without downloading anything. When that fails, the settings can be corrected, with the previous answers as defaults, or kept unconfirmed. It also says when `unrar` or `7z` is missing for the chosen mode.
 
